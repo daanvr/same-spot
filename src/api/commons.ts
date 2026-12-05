@@ -6,7 +6,7 @@
 import { config } from '../config';
 import { api, queryBatch, type Params, type QueryPage, type RequestOptions } from './http';
 import type { FileRef, LatLon } from '../lib/model';
-import { round6 } from '../lib/model';
+import { round6, safeMediaUrl } from '../lib/model';
 
 /** A file as shown in search results: a FileRef plus display-only details. */
 export interface CommonsFile extends FileRef {
@@ -22,6 +22,8 @@ export interface FilePage {
   next?: Params;
   /** Total number of hits, when the source reports it. */
   total?: number;
+  /** Files of this page that were left out because they have no picture (audio, for example). */
+  skipped?: number;
 }
 
 const SUPPORTED_MEDIATYPES = new Set(['BITMAP', 'DRAWING']);
@@ -66,6 +68,8 @@ function coordsOf(page: QueryPage): { camera?: LatLon; object?: LatLon } {
 export function toCommonsFile(page: QueryPage): CommonsFile | null {
   const ii = page.imageinfo?.[0];
   if (!page.pageid || page.missing || !ii || !ii.width || !ii.height || !ii.url) return null;
+  const url = safeMediaUrl(ii.url, config.mediaHosts);
+  if (!url) return null;
   const meta = ii.extmetadata || {};
   const { camera, object } = coordsOf(page);
   const file: CommonsFile = {
@@ -75,8 +79,8 @@ export function toCommonsFile(page: QueryPage): CommonsFile | null {
     height: ii.height,
     mime: ii.mime || 'image/jpeg',
     mediatype: ii.mediatype || 'UNKNOWN',
-    url: ii.url,
-    thumb: ii.thumburl || ii.url,
+    url,
+    thumb: safeMediaUrl(ii.thumburl, config.mediaHosts) || url,
     supported: SUPPORTED_MEDIATYPES.has(ii.mediatype),
   };
   if (ii.sha1) file.sha1 = ii.sha1;
@@ -112,6 +116,10 @@ function toFiles(pages: QueryPage[], order: 'index' | 'title' | 'newest' | 'give
   return sorted.map(toCommonsFile).filter((f): f is CommonsFile => !!f);
 }
 
+/** How many existing files of a result page could not be used because they have no picture size. */
+const withoutPicture = (pages: QueryPage[], files: CommonsFile[]) =>
+  Math.max(0, pages.filter((p) => p.pageid && !p.missing).length - files.length);
+
 // ---- Ways to find files ------------------------------------------------------------
 
 /** Full-text search in the File namespace (CirrusSearch syntax is passed through). */
@@ -144,7 +152,8 @@ export async function categoryFiles(category: string, cont?: Params, opts: Reque
     gcmlimit: config.searchPageSize,
     ...FILE_PROPS,
   }, cont, opts);
-  return { files: toFiles(batch.pages, 'title'), next: batch.next };
+  const files = toFiles(batch.pages, 'title');
+  return { files, next: batch.next, skipped: withoutPicture(batch.pages, files) };
 }
 
 /** Files uploaded by a user, newest first. */
@@ -157,7 +166,8 @@ export async function userFiles(username: string, cont?: Params, opts: RequestOp
     gailimit: config.searchPageSize,
     ...FILE_PROPS,
   }, cont, opts);
-  return { files: toFiles(batch.pages, 'newest'), next: batch.next };
+  const files = toFiles(batch.pages, 'newest');
+  return { files, next: batch.next, skipped: withoutPicture(batch.pages, files) };
 }
 
 // ---- Categories --------------------------------------------------------------------

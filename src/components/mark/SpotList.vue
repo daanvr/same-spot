@@ -43,14 +43,23 @@ watch([mids, locale], async () => {
   if (!list.length || props.readonly) { suggestions.value = []; return; }
   try {
     const depicts = await depictsOf(list);
-    const counts = new Map<string, number>();
-    for (const ids of depicts.values()) for (const id of ids) counts.set(id, (counts.get(id) || 0) + 1);
-    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
-    const details = await getItems(top.map(([id]) => id), locale.value);
+    const all = [...new Set([...depicts.values()].flat())].slice(0, 200);
+    const details = await getItems(all, locale.value);
     if (run !== suggestRun) return;
-    suggestions.value = top
-      .map(([id, count]) => ({ item: details.get(id)!, count }))
-      .filter((s) => !!s.item);
+    // Count photos per item; merged items (redirects) count as the item they now are.
+    const counts = new Map<string, Suggestion>();
+    for (const ids of depicts.values()) {
+      const seen = new Set<string>();
+      for (const id of ids) {
+        const item = details.get(id);
+        if (!item || seen.has(item.id)) continue;
+        seen.add(item.id);
+        const entry = counts.get(item.id);
+        if (entry) entry.count++;
+        else counts.set(item.id, { item, count: 1 });
+      }
+    }
+    suggestions.value = [...counts.values()].sort((a, b) => b.count - a.count).slice(0, 12);
   } catch {
     if (run === suggestRun) suggestions.value = [];
   }

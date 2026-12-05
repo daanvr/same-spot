@@ -89,12 +89,14 @@ defineExpose({ show, index });
       >
         <cdx-icon :icon="cdxIconEyeClosed" /> {{ t(status === 'absent' ? 'focus-absent-undo' : 'focus-absent-set') }}
       </cdx-button>
-      <cdx-toggle-switch v-if="!readonly" v-model="prefs.autoAdvance" class="focus__auto">{{ t('focus-auto-advance') }}</cdx-toggle-switch>
-      <cdx-button weight="quiet" :aria-label="t('zoom-out')" @click="viewport?.zoomBy(1 / 1.6)"><cdx-icon :icon="cdxIconZoomOut" /></cdx-button>
-      <cdx-button weight="quiet" :aria-label="t('zoom-in')" @click="viewport?.zoomBy(1.6)"><cdx-icon :icon="cdxIconZoomIn" /></cdx-button>
-      <a class="focus__link" :href="filePageUrl(file.title)" target="_blank" rel="noopener" :title="t('tile-open-commons')">
-        <cdx-icon :icon="cdxIconLinkExternal" size="small" />
-      </a>
+      <div class="focus__tools">
+        <cdx-toggle-switch v-if="!readonly" v-model="prefs.autoAdvance" class="focus__auto">{{ t('focus-auto-advance') }}</cdx-toggle-switch>
+        <cdx-button v-tooltip="t('zoom-out')" weight="quiet" :aria-label="t('zoom-out')" @click="viewport?.zoomBy(1 / 1.6)"><cdx-icon :icon="cdxIconZoomOut" /></cdx-button>
+        <cdx-button v-tooltip="t('zoom-in')" weight="quiet" :aria-label="t('zoom-in')" @click="viewport?.zoomBy(1.6)"><cdx-icon :icon="cdxIconZoomIn" /></cdx-button>
+        <a v-tooltip="t('tile-open-commons')" class="focus__link" :href="filePageUrl(file.title)" target="_blank" rel="noopener" :aria-label="t('tile-open-commons')">
+          <cdx-icon :icon="cdxIconLinkExternal" size="small" />
+        </a>
+      </div>
     </header>
 
     <div class="focus__stage">
@@ -131,14 +133,16 @@ defineExpose({ show, index });
 
 <style scoped>
 .focus { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; min-width: 0; gap: 8px; }
-.focus__bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.focus__title { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.focus__bar { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.focus__bar > :deep(.cdx-button) { flex: none; white-space: nowrap; }
+.focus__title { flex: 1 1 180px; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.focus__tools { flex: none; display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
 .focus__title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; }
 .focus__meta { font-size: 0.75rem; color: var(--color-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .focus__warn { color: var(--color-warning); }
-.focus__state { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8125rem; }
+.focus__state { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 0.8125rem; white-space: nowrap; }
 .focus__state--placed { color: var(--color-success); }
-.focus__auto { font-size: 0.8125rem; }
+.focus__auto { font-size: 0.8125rem; white-space: nowrap; margin-inline-end: 4px; }
 .focus__link { display: inline-flex; padding: 6px; color: var(--color-subtle); }
 .focus__link:hover { color: var(--color-progressive); }
 

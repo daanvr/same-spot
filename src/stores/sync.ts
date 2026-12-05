@@ -60,14 +60,16 @@ export async function saveToCommons(overwrite = false): Promise<SaveResult> {
   if (!set || sync.busy) return 'error';
   const token = await getToken();
   const username = auth.username;
-  const pageTitle = targetPage();
+  // Resolving a conflict keeps working on the page the conflict is about.
+  const conflictPage = overwrite ? sync.conflict?.pageTitle : undefined;
+  const pageTitle = conflictPage && conflictPage.startsWith(`User:${username}/`) ? conflictPage : targetPage();
   if (!token || !username || !pageTitle) return 'signin';
 
   sync.busy = true;
   sync.error = '';
   try {
     flush();
-    const link = store.remote && store.remote.owner === username ? store.remote : null;
+    const link = store.remote && store.remote.owner === username && store.remote.pageTitle === pageTitle ? store.remote : null;
     let baseRevid: number | null = link?.revid ?? null;
     const remote = await currentRevision(pageTitle);
     if (remote) {

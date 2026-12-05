@@ -4,7 +4,8 @@
  * merged or overwritten without the user saying which one to keep.
  */
 import { computed } from 'vue';
-import { CdxButton, CdxDialog, CdxIcon, useToast } from '@wikimedia/codex';
+import { CdxButton, CdxDialog, CdxIcon } from '@wikimedia/codex';
+import { useToast } from '@/toast';
 import { cdxIconDownload, cdxIconLinkExternal } from '@wikimedia/codex-icons';
 import { wikiUrl } from '@/api/wikistore';
 import { downloadSet } from '@/lib/files';
@@ -38,12 +39,12 @@ async function takeTheirs() {
       <dl class="conflict__versions">
         <dt>{{ t('conflict-theirs') }}</dt>
         <dd>
-          <template v-if="conflict.timestamp">
-            {{ conflict.user ? t('conflict-saved-by', fmtDate(conflict.timestamp), conflict.user) : fmtDate(conflict.timestamp) }}
-          </template>
           <a :href="wikiUrl(conflict.pageTitle)" target="_blank" rel="noopener" class="conflict__link">
-            {{ t('conflict-view') }} <cdx-icon :icon="cdxIconLinkExternal" size="x-small" />
+            {{ conflict.pageTitle }} <cdx-icon :icon="cdxIconLinkExternal" size="x-small" />
           </a>
+          <div v-if="conflict.timestamp">
+            {{ conflict.user ? t('conflict-saved-by', fmtDate(conflict.timestamp), conflict.user) : fmtDate(conflict.timestamp) }}
+          </div>
         </dd>
         <dt>{{ t('conflict-mine') }}</dt>
         <dd v-if="store.set">{{ t('conflict-changed', fmtDate(store.set.modified)) }}</dd>
@@ -69,7 +70,8 @@ async function takeTheirs() {
 .conflict__versions { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 12px 0; }
 .conflict__versions dt { font-weight: 700; }
 .conflict__versions dd { margin: 0; }
-.conflict__link { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 8px; white-space: nowrap; }
+.conflict__link { overflow-wrap: anywhere; }
+.conflict__link :deep(.cdx-icon) { vertical-align: baseline; }
 .conflict__note { color: var(--color-subtle); }
 .conflict__actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .conflict__spacer { flex: 1 1 auto; }

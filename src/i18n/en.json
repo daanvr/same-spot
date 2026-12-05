@@ -17,6 +17,7 @@
 	"error-page-missing": "There is no page with this title on Commons.",
 	"error-bad-page-title": "This link does not point to a set saved under a user page.",
 	"error-set-not-found": "That set is not in this browser.",
+	"error-set-removed-elsewhere": "This set was deleted in another tab.",
 	"copy-failed": "Could not copy to the clipboard.",
 	"link-copied": "Link copied.",
 	"lookup-failed": "Could not load suggestions.",
@@ -280,6 +281,7 @@
 	"inspector-note": "Note",
 	"inspector-note-placeholder": "Anything worth remembering about this spot",
 	"inspector-delete": "Delete spot",
+	"spot-deleted": "“$1” was deleted.",
 
 	"map-title": "Map",
 	"map-search-placeholder": "Find a place",
@@ -300,7 +302,6 @@
 	"conflict-mine": "In this browser",
 	"conflict-saved-by": "saved $1 by $2",
 	"conflict-changed": "last changed $1",
-	"conflict-view": "View",
 	"conflict-note": "If you keep your version, the other one stays in the page history on Commons. If you use the version on Commons, it replaces what is in this browser; download yours first if you want to keep it.",
 	"conflict-keep-mine": "Keep my version",
 	"conflict-take-theirs": "Use the version on Commons",

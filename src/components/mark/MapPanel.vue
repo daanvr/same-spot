@@ -8,7 +8,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { CdxButton, CdxIcon, CdxToggleButtonGroup, useToast, type ButtonGroupItem } from '@wikimedia/codex';
+import { CdxButton, CdxIcon, CdxToggleButtonGroup, type ButtonGroupItem } from '@wikimedia/codex';
+import { useToast } from '@/toast';
 import { cdxIconCamera, cdxIconClose, cdxIconImageLayoutFrameless, cdxIconTextStyle } from '@wikimedia/codex-icons';
 import WikidataLookup from '../WikidataLookup.vue';
 import { getItems, type ItemSuggestion } from '@/api/wikidata';

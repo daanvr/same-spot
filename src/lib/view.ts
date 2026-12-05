@@ -56,7 +56,7 @@ export const toScreen = (v: View, x: number, y: number) => ({ x: x * v.s + v.tx,
  * radius fills half of the box. Exact points (r = 0) get a nominal radius.
  */
 export function markView(img: Size, box: Size, mark: PlacedMark, context: number): View {
-  const radius = Math.max(mark.r * img.w, img.w * 0.012, 12);
+  const radius = Math.max(mark.r * img.w, img.w * 0.02, 12);
   const s = Math.min(box.w, box.h) / 2 / (radius * context);
   const cx = mark.x * img.w;
   const cy = mark.y * img.h;

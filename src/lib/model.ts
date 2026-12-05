@@ -233,12 +233,18 @@ function latLon(v: any): LatLon | null {
   return { lat: round6(lat), lon: round6(lon) };
 }
 
-/** https URL on one of the allowed media hosts, or ''. */
+/**
+ * https URL on one of the allowed media hosts, or ''. The campaign tags the
+ * API appends to image URLs ("utm_…") are dropped: they are not part of the address.
+ */
 export function safeMediaUrl(v: unknown, hosts: readonly string[]): string {
   if (typeof v !== 'string') return '';
   try {
     const u = new URL(v);
-    return u.protocol === 'https:' && hosts.includes(u.hostname) ? u.href : '';
+    if (u.protocol !== 'https:' || !hosts.includes(u.hostname)) return '';
+    for (const key of [...u.searchParams.keys()]) if (key.startsWith('utm_')) u.searchParams.delete(key);
+    u.hash = '';
+    return u.href;
   } catch {
     return '';
   }
@@ -360,8 +366,26 @@ export function normalizeSet(raw: unknown, hosts: readonly string[]): SpotSet {
   return set;
 }
 
-/** Stable serialisation used for "has this changed?" comparisons. */
+/** 53-bit string hash (cyrb53): plenty to tell two versions of a set apart. */
+function hash53(text: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+/**
+ * Short fingerprint of a set's content, for "has this changed?" comparisons.
+ * The modification time is left out: only what was marked counts.
+ */
 export function contentKey(set: SpotSet): string {
   const { modified: _modified, ...rest } = set;
-  return JSON.stringify(rest);
+  const json = JSON.stringify(rest);
+  return `${json.length.toString(36)}-${hash53(json)}`;
 }

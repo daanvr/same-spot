@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /** The current set in other shapes: the complete file, a table, statements for Commons. */
 import { computed, ref } from 'vue';
-import { CdxDialog, CdxMessage, CdxTab, CdxTabs, useToast } from '@wikimedia/codex';
+import { CdxDialog, CdxMessage, CdxTab, CdxTabs } from '@wikimedia/codex';
+import { useToast } from '@/toast';
 import { toCsv, toQuickStatements } from '@/lib/export';
 import { copyText, downloadText, setFilename } from '@/lib/files';
 import { store } from '@/stores/sets';

@@ -69,6 +69,11 @@ let undoStack: string[] = [];
 let redoStack: string[] = [];
 let lastMerge: { key: string; at: number } | null = null;
 let saveTimer: number | undefined;
+/**
+ * There are changes in memory that still have to be written. A tab without
+ * any never writes: its copy may be older than what another tab stored.
+ */
+let dirty = false;
 
 export const hasUnsavedRemoteChanges = computed(() =>
   !!store.set && !!store.remote && contentKey(store.set) !== store.remote.savedKey);
@@ -116,19 +121,47 @@ function upsertMeta(meta: SetMeta) {
   writeIndex();
 }
 
-/** Write the current set now (normally debounced after each change). */
+/** Write pending changes to the current set now (normally debounced after each change). */
 export function flush() {
   clearTimeout(saveTimer);
   saveTimer = undefined;
-  if (!store.set || store.viewing) return;
+  if (!dirty) return;
+  if (!store.set || store.viewing) {
+    dirty = false;
+    return;
+  }
   if (writeJson(setKey(store.set.id), { set: store.set, remote: store.remote })) {
+    dirty = false;
     upsertMeta(metaOf(store.set, store.remote));
   }
 }
 
 function scheduleSave() {
+  dirty = true;
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(flush, 250);
+}
+
+/** Write the current set regardless: it is new here, or its link to Commons changed. */
+function persistNow() {
+  dirty = true;
+  flush();
+}
+
+/**
+ * Another tab stored (or removed) the set that is open here. Follow it, so
+ * that two tabs never drift apart — unless this tab has changes of its own
+ * waiting, which are written a moment later and then win.
+ */
+function followOtherTab() {
+  const current = store.set;
+  if (!current || store.viewing || dirty) return;
+  const stored = readStored(current.id);
+  store.set = stored?.set ?? null;
+  store.remote = stored?.remote ?? null;
+  if (!stored) store.fileStatus = {};
+  resetHistory();
+  store.revision++;
 }
 
 export function loadIndex() {
@@ -214,7 +247,7 @@ export function createAndOpen(title: string): SpotSet {
   store.remote = null;
   store.fileStatus = {};
   resetHistory();
-  flush();
+  persistNow();
   return set;
 }
 
@@ -236,13 +269,15 @@ export function adoptSet(input: SpotSet, opts: { remote?: RemoteLink | null; asC
   store.remote = opts.remote ?? null;
   store.fileStatus = {};
   resetHistory();
-  flush();
+  persistNow();
   return set;
 }
 
 export function deleteSet(id: string) {
   if (store.set?.id === id) {
     clearTimeout(saveTimer);
+    saveTimer = undefined;
+    dirty = false;
     store.set = null;
     store.remote = null;
     resetHistory();
@@ -361,7 +396,7 @@ export function refreshFileDetails(fresh: Map<string, FileRef>, stillMissing: st
   if (!set) return;
   const status: Record<string, 'missing' | 'changed'> = {};
   for (const mid of stillMissing) status[mid] = 'missing';
-  let dirty = false;
+  let changed = false;
   const next = set.files.map((f) => {
     const now = fresh.get(f.mid);
     if (!now) return f;
@@ -372,13 +407,15 @@ export function refreshFileDetails(fresh: Map<string, FileRef>, stillMissing: st
       // Marks refer to the dimensions and version they were made on.
       width: f.width, height: f.height, sha1: f.sha1 ?? now.sha1, timestamp: f.timestamp ?? now.timestamp,
     };
-    if (JSON.stringify(merged) !== JSON.stringify(f)) dirty = true;
+    if (JSON.stringify(merged) !== JSON.stringify(f)) changed = true;
     return merged;
   });
   store.fileStatus = status;
-  if (dirty) {
+  if (changed) {
     // Housekeeping, not a user edit: no undo step, and it must not look like an unsaved change.
+    const wasInSync = !!store.remote && contentKey(set) === store.remote.savedKey;
     set.files = next;
+    if (wasInSync && store.remote) store.remote.savedKey = contentKey(set);
     scheduleSave();
   }
 }
@@ -473,7 +510,7 @@ export function setMark(spotId: string, mid: string, mark: Mark | null, mergeKey
 
 export function setRemote(remote: RemoteLink | null) {
   store.remote = remote;
-  flush();
+  persistNow();
 }
 
 /** Mark the current content as being in sync with the given revision. */
@@ -488,6 +525,9 @@ export function initStore() {
   loadIndex();
   window.addEventListener('beforeunload', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
-  // Another tab changed the list of sets: keep the overview current.
-  window.addEventListener('storage', (ev) => { if (ev.key === INDEX_KEY) loadIndex(); });
+  // Another tab changed the list of sets, or the set that is open here: keep up with it.
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === INDEX_KEY) loadIndex();
+    else if (store.set && ev.key === setKey(store.set.id)) followOtherTab();
+  });
 }

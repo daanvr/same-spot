@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { CdxButton, CdxIcon, CdxMessage, CdxProgressIndicator, CdxToastContainer, useToast } from '@wikimedia/codex';
+import { CdxButton, CdxIcon, CdxMessage, CdxProgressIndicator, CdxToastContainer } from '@wikimedia/codex';
+import { useToast } from '@/toast';
 import { cdxIconArrowPrevious, cdxIconCopy, cdxIconLinkExternal } from '@wikimedia/codex-icons';
 import AppHeader from './components/AppHeader.vue';
 import HomeView from './components/HomeView.vue';
@@ -119,6 +120,14 @@ watch(() => [route.name, route.setId, route.page] as const, ([name, setId, page]
     void openExample();
   }
 }, { immediate: true });
+
+// The set that was open here was removed in another tab.
+watch(() => store.set, (set, before) => {
+  if (!set && before && (route.name === 'collect' || route.name === 'mark')) {
+    toast.warning(t('error-set-removed-elsewhere'));
+    go('', true);
+  }
+});
 
 function copyViewed() {
   if (!store.set) return;

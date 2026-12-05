@@ -4,7 +4,8 @@
  * stored (this browser, optionally Commons), account and settings.
  */
 import { computed, nextTick, ref } from 'vue';
-import { CdxButton, CdxIcon, CdxMenuButton, CdxTextInput, useToast, type MenuButtonItemData, type MenuGroupData } from '@wikimedia/codex';
+import { CdxButton, CdxIcon, CdxMenuButton, CdxTextInput, type MenuButtonItemData, type MenuGroupData } from '@wikimedia/codex';
+import { useToast } from '@/toast';
 import {
   cdxIconAlert, cdxIconCheck, cdxIconEdit, cdxIconEllipsis, cdxIconLogIn, cdxIconRedo, cdxIconSettings, cdxIconUndo,
   cdxIconUpload, cdxIconUserAvatar,

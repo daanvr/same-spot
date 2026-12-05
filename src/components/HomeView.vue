@@ -4,7 +4,8 @@
  * browser.
  */
 import { computed, ref } from 'vue';
-import { CdxButton, CdxDialog, CdxIcon, CdxInfoChip, CdxMenuButton, useToast, type MenuButtonItemData } from '@wikimedia/codex';
+import { CdxButton, CdxDialog, CdxIcon, CdxInfoChip, CdxMenuButton, type MenuButtonItemData } from '@wikimedia/codex';
+import { useToast } from '@/toast';
 import {
   cdxIconAdd, cdxIconEllipsis, cdxIconImageGallery, cdxIconLogoWikimediaCommons, cdxIconMapPin, cdxIconPlay, cdxIconSearch,
   cdxIconUpload,

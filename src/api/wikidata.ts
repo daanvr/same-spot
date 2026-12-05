@@ -81,8 +81,10 @@ export async function getItems(ids: string[], lang: string, opts: RequestOptions
       languagefallback: true,
       sitefilter: 'commonswiki',
     }, opts);
-    for (const [id, e] of Object.entries<any>(res.entities || {})) {
+    for (const [asked, e] of Object.entries<any>(res.entities || {})) {
       if (!e || e.missing !== undefined) continue;
+      // A redirected (merged) item comes back as its target: use the target's id.
+      const id = typeof e.id === 'string' && /^Q[1-9]\d*$/.test(e.id) ? e.id : asked;
       const details: ItemDetails = { id, label: pick(e.labels, langs) || id };
       const description = pick(e.descriptions, langs);
       if (description) details.description = description;
@@ -96,8 +98,11 @@ export async function getItems(ids: string[], lang: string, opts: RequestOptions
       const p373 = firstValue(e.claims, 'P373');
       if (typeof sitelink === 'string' && sitelink.startsWith('Category:')) details.commonsCategory = sitelink;
       else if (typeof p373 === 'string') details.commonsCategory = `Category:${p373}`;
-      cache.set(`${lang}:${id}`, details);
-      out.set(id, details);
+      const from = typeof e.redirects?.from === 'string' ? e.redirects.from : asked;
+      for (const key of new Set([asked, from, id])) {
+        cache.set(`${lang}:${key}`, details);
+        if (wanted.includes(key)) out.set(key, details);
+      }
     }
   }
   return out;

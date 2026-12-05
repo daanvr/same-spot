@@ -12,7 +12,7 @@
  * escapes. That keeps a label like "</syntaxhighlight>" or "~~~~" from closing
  * the block or being expanded on save, and it is still plain, valid JSON.
  */
-import type { SpotSet } from './model';
+import { isPlaced, type SpotSet } from './model';
 
 const OPEN = '<syntaxhighlight lang="json">';
 const CLOSE = '</syntaxhighlight>';
@@ -70,8 +70,40 @@ export interface EncodeOptions {
   linkable: boolean;
 }
 
+/** Characters a MediaWiki page title can never contain: a name with one of them is not written as wikitext. */
+const UNSAFE_IN_TITLE = /[[\]{}|<>#\n\r\t\u007f]/;
+
+/** The files as a gallery, so the page shows what the set is about (and file pages link back to it). */
+function galleryLines(set: SpotSet): string[] {
+  const names = set.files
+    .map((f) => f.title.replace(/^File:/i, '').trim())
+    .filter((name) => name && !UNSAFE_IN_TITLE.test(name));
+  if (!names.length) return [];
+  return ['<gallery mode="packed" heights="120">', ...names.map((name) => `File:${name}`), '</gallery>', ''];
+}
+
+/** One bullet per spot: label, Wikidata item, how many files it is marked on, location. */
+function spotLines(set: SpotSet): string[] {
+  const lines = set.spots.map((spot) => {
+    const placed = Object.values(spot.marks).filter((m) => isPlaced(m)).length;
+    const parts = [`'''<nowiki>${nowikiText(spot.label)}</nowiki>'''`];
+    if (spot.item && /^Q[1-9]\d{0,11}$/.test(spot.item.id)) {
+      const label = spot.item.label ? nowikiText(spot.item.label) : '';
+      parts.push(label ? `[[d:${spot.item.id}|<nowiki>${label}</nowiki>]] (${spot.item.id})` : `[[d:${spot.item.id}|${spot.item.id}]]`);
+    }
+    parts.push(`marked on ${placed} of ${set.files.length} files`);
+    if (spot.geo && Number.isFinite(spot.geo.lat) && Number.isFinite(spot.geo.lon)) {
+      const radius = Number.isFinite(spot.geo.radius) && spot.geo.radius > 0 ? ` (within ${spot.geo.radius} m)` : '';
+      parts.push(`${spot.geo.lat}, ${spot.geo.lon}${radius}`);
+    }
+    return `* ${parts.join(' · ')}`;
+  });
+  return lines.length ? [...lines, ''] : [];
+}
+
 export function encodeSetPage(set: SpotSet, opts: EncodeOptions): string {
   const title = nowikiText(set.title);
+  const description = set.description ? nowikiText(set.description) : '';
   const marks = set.spots.reduce((n, s) => n + Object.keys(s.marks).length, 0);
   const link = opts.linkable
     ? `[${opts.openUrl} Open this set in ${opts.toolName}]`
@@ -82,6 +114,9 @@ export function encodeSetPage(set: SpotSet, opts: EncodeOptions): string {
     '',
     `The same spots, marked across several Commons files. ${link}`,
     '',
+    ...(description ? [`<nowiki>${description}</nowiki>`, ''] : []),
+    ...spotLines(set),
+    ...galleryLines(set),
     OPEN,
     wikiSafeJson(set),
     CLOSE,

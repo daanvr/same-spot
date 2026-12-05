@@ -34,6 +34,45 @@ describe('wiki page format', () => {
     expect(decodeSetPage('<syntaxhighlight lang="json">{ broken</syntaxhighlight>')).toBeNull();
   });
 
+  it('summarises the spots and shows the files as a gallery above the data', () => {
+    const set = createSet('Tower');
+    set.files.push(
+      { mid: 'M1', title: 'File:One.jpg', width: 100, height: 50, mime: 'image/jpeg', url: 'https://upload.wikimedia.org/a.jpg', thumb: 'https://upload.wikimedia.org/a.jpg' },
+      { mid: 'M2', title: 'File:Two.jpg', width: 100, height: 50, mime: 'image/jpeg', url: 'https://upload.wikimedia.org/b.jpg', thumb: 'https://upload.wikimedia.org/b.jpg' },
+    );
+    set.spots.push({
+      id: 's1', label: 'Whole tower', color: '#ff3366',
+      item: { id: 'Q3368242', label: 'Dom Tower of Utrecht' },
+      geo: { lat: 52.09065, lon: 5.121319, radius: 15 },
+      marks: { M1: { x: 0.5, y: 0.5, r: 0.2 }, M2: { absent: true } },
+    });
+    const page = encodeSetPage(set, opts);
+    expect(page).toContain("* '''<nowiki>Whole tower</nowiki>''' · [[d:Q3368242|<nowiki>Dom Tower of Utrecht</nowiki>]] (Q3368242) · marked on 1 of 2 files · 52.09065, 5.121319 (within 15 m)");
+    expect(page).toContain('<gallery mode="packed" heights="120">\nFile:One.jpg\nFile:Two.jpg\n</gallery>');
+    expect(page.indexOf('</gallery>')).toBeLessThan(page.indexOf('<syntaxhighlight'));
+    expect(normalizeSet(decodeSetPage(page), HOSTS)).toEqual(set);
+  });
+
+  it('never lets a label, item or file name act as wikitext in the summary', () => {
+    const set = createSet('X');
+    set.files.push(
+      { mid: 'M1', title: 'File:Bad]]{{evil}}.jpg', width: 10, height: 10, mime: 'image/jpeg', url: 'https://upload.wikimedia.org/a.jpg', thumb: 'https://upload.wikimedia.org/a.jpg' },
+      { mid: 'M2', title: 'File:Pipe|x.jpg', width: 10, height: 10, mime: 'image/jpeg', url: 'https://upload.wikimedia.org/b.jpg', thumb: 'https://upload.wikimedia.org/b.jpg' },
+    );
+    set.spots.push({
+      id: 's1', label: '</nowiki>{{delete}} ~~~~', color: '#ff3366',
+      item: { id: 'Q1]]{{x}}', label: '</nowiki>[[Category:Y]]' },
+      marks: {},
+    });
+    const page = encodeSetPage(set, opts);
+    const summary = page.slice(0, page.indexOf('<syntaxhighlight'));
+    expect(summary).not.toContain('<gallery');
+    expect(summary).not.toContain('[[d:');
+    expect(summary.match(/<\/nowiki>/g)).toHaveLength(2);
+    expect(summary).toContain("'''<nowiki>&lt;/nowiki&gt;{{delete}} &#126;&#126;&#126;&#126;</nowiki>'''");
+    expect(summary).not.toContain('~~~~');
+  });
+
   it('writes a plain-text URL for accounts that would hit a CAPTCHA', () => {
     const page = encodeSetPage(createSet('A'), { ...opts, linkable: false });
     expect(page).toContain('<code><nowiki>https://example.org/');

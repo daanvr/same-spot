@@ -2,6 +2,7 @@
 /** Details of the active spot: name, colour, Wikidata item, location with radius, note. */
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { CdxButton, CdxIcon, CdxTextArea, CdxTextInput } from '@wikimedia/codex';
+import { useToast } from '@/toast';
 import {
   cdxIconClose, cdxIconEyeClosed, cdxIconLogoWikidata, cdxIconMapPin, cdxIconMapPinAdd, cdxIconTrash,
 } from '@wikimedia/codex-icons';
@@ -14,6 +15,7 @@ import { prefs, setActiveSpot, showOnMap, ui } from '@/stores/ui';
 import { fmtNumber, locale, t } from '@/i18n';
 
 const props = defineProps<{ spot: Spot; readonly?: boolean }>();
+const toast = useToast();
 
 const files = computed(() => store.set?.files ?? []);
 const progress = computed(() => spotProgress(props.spot, files.value));
@@ -168,8 +170,30 @@ function onNote(value: string) {
 }
 
 function remove() {
-  removeSpot(props.spot.id);
+  const set = store.set;
+  if (!set) return;
+  const index = set.spots.findIndex((sp) => sp.id === props.spot.id);
+  const copy: Spot = JSON.parse(JSON.stringify(props.spot));
+  const setId = set.id;
+  removeSpot(copy.id);
   setActiveSpot(null);
+  // No "are you sure?": deleting takes one click, and so does getting the spot back.
+  const toastId = toast.info(t('spot-deleted', copy.label), {
+    autoDismiss: 8000,
+    actionButton: {
+      label: t('undo'),
+      onClick: () => {
+        toast.dismiss(toastId);
+        // Put the spot back where it was, keeping whatever else changed in the meantime.
+        const now = store.set;
+        if (!now || now.id !== setId || now.spots.some((sp) => sp.id === copy.id)) return;
+        const known = new Set(now.files.map((f) => f.mid));
+        for (const mid of Object.keys(copy.marks)) if (!known.has(mid)) delete copy.marks[mid];
+        commit((s) => { s.spots.splice(Math.min(Math.max(index, 0), s.spots.length), 0, copy); });
+        setActiveSpot(copy.id);
+      },
+    },
+  });
 }
 
 defineExpose({ focusName });

@@ -73,7 +73,7 @@ function createResults() {
       const known = new Set(reset ? [] : state.files.map((f) => f.mid));
       const fresh = usable.filter((f) => !known.has(f.mid));
       state.files = reset ? fresh : [...state.files, ...fresh];
-      state.skipped = (reset ? 0 : state.skipped) + (page.files.length - usable.length);
+      state.skipped = (reset ? 0 : state.skipped) + (page.skipped ?? 0) + (page.files.length - usable.length);
       state.next = page.next;
       if (page.total !== undefined) state.total = page.total;
       state.loaded = true;
@@ -147,6 +147,8 @@ const shownSubcats = computed(() => {
   return cat.showAll ? all : all.slice(0, SUBCAT_PREVIEW);
 });
 let catController: AbortController | null = null;
+/** "Include subcategories" only means something for a category that has subcategories. */
+const deepActive = computed(() => cat.deep && !!cat.details?.subcats);
 
 async function searchCategories(text: string, signal: AbortSignal): Promise<MenuItemData[]> {
   let query = text.trim();
@@ -168,7 +170,7 @@ function runCategory() {
   const details = cat.details;
   if (!details) return;
   const title = details.title;
-  if (cat.deep) void results.category.run(`deepcat:${title}`, (cont, opts) => deepCategoryFiles(title, cont, opts));
+  if (deepActive.value) void results.category.run(`deepcat:${title}`, (cont, opts) => deepCategoryFiles(title, cont, opts));
   else void results.category.run(`cat:${title}`, (cont, opts) => categoryFiles(title, cont, opts), details.files);
 }
 
@@ -263,7 +265,7 @@ function runList() {
 const heading = computed(() => {
   switch (tab.value) {
     case 'depicts': return depicts.item ? t('collect-results-depicts', depicts.item.label) : '';
-    case 'category': return cat.details ? t(cat.deep ? 'collect-results-category-deep' : 'collect-results-category', catName(cat.details.title)) : '';
+    case 'category': return cat.details ? t(deepActive.value ? 'collect-results-category-deep' : 'collect-results-category', catName(cat.details.title)) : '';
     case 'user': return user.name ? t('collect-results-user', user.name) : '';
     case 'search': return search.ran ? t('collect-results-search', search.ran) : '';
     default: return t('collect-results-list');
@@ -275,7 +277,8 @@ const countLine = computed(() => {
   if (!s.loaded) return '';
   const shown = s.files.length;
   const total = s.total;
-  if (total !== undefined && total > shown) return t('collect-results-count-of', fmtNumber(shown), total, fmtNumber(total));
+  // "13 of 17" only while more can still be loaded: files that are not images never show up.
+  if (total !== undefined && total > shown && s.next) return t('collect-results-count-of', fmtNumber(shown), total, fmtNumber(total));
   return t('collect-results-count', shown, fmtNumber(shown));
 });
 

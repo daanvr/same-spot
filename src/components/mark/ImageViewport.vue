@@ -60,6 +60,78 @@ interface Drawn {
   hover: boolean;
   dim: boolean;
   label: boolean;
+  /** Where the label goes, relative to the mark's centre (text baseline, horizontally centred). */
+  lx: number;
+  ly: number;
+}
+
+// ---- Label placement ----------------------------------------------------------------------
+// Labels sit above their ring by default. Spots are often close together (a detail inside a
+// larger area), so each label takes the first free place around its ring instead.
+
+const LABEL_FONT = "600 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+const labelWidths = new Map<string, number>();
+
+function labelWidth(text: string): number {
+  let w = labelWidths.get(text);
+  if (w === undefined) {
+    if (measureCtx === undefined) {
+      measureCtx = document.createElement('canvas').getContext('2d');
+      if (measureCtx) measureCtx.font = LABEL_FONT;
+    }
+    w = measureCtx ? measureCtx.measureText(text).width : text.length * 6.8;
+    if (labelWidths.size > 500) labelWidths.clear();
+    labelWidths.set(text, w);
+  }
+  return w;
+}
+
+interface Rect { x0: number; y0: number; x1: number; y1: number }
+const overlapArea = (a: Rect, b: Rect) =>
+  Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+
+function layoutLabels(marks: Drawn[], frame: Size) {
+  const taken: Rect[] = [];
+  // A label should not sit on another spot's crosshair either.
+  const centres = marks.map((d) => ({ x0: d.x - 11, y0: d.y - 11, x1: d.x + 11, y1: d.y + 11 }));
+  // Small marks choose first: their labels have the fewest places to go. The order does not
+  // depend on what is highlighted, so labels stay put while the pointer moves over the spots.
+  const order = marks.filter((d) => d.label).sort((a, b) => a.ring - b.ring);
+  for (const d of order) {
+    const w = labelWidth(d.spot.label) * (d.active || d.hover ? 13 / 12 : 1) + 8;
+    const half = w / 2;
+    // Keep the text inside the frame sideways where there is room for it.
+    const mid = frame.w > w + 4 ? Math.min(Math.max(d.x, half + 2), frame.w - half - 2) : d.x;
+    const side = d.ring + 7 + half;
+    // Places to try, as [centre x, text baseline], in order of preference.
+    const places: Array<[number, number]> = [
+      [mid, d.y - d.ring - 7], // above the ring
+      [mid, d.y + d.ring + 17], // below it
+      [d.x + side, d.y + 4], // to the right
+      [d.x - side, d.y + 4], // to the left
+      [mid, d.y - d.ring - 23], // one line further up
+      [mid, d.y + d.ring + 33], // one line further down
+    ];
+    // A large ring has room inside, along its top or bottom edge.
+    if (d.ring >= 44) places.push([mid, d.y - d.ring + 19], [mid, d.y + d.ring - 9]);
+    let best = places[0];
+    let bestCost = Infinity;
+    places.forEach((place, i) => {
+      const rect: Rect = { x0: place[0] - half, x1: place[0] + half, y0: place[1] - 12, y1: place[1] + 4 };
+      let cost = i; // earlier places are preferred when all else is equal
+      if (rect.y0 < 0 || rect.y1 > frame.h || rect.x0 < 0 || rect.x1 > frame.w) cost += 1e6; // cut off by the frame
+      for (const other of taken) cost += overlapArea(rect, other) * 4;
+      centres.forEach((c, j) => { if (marks[j] !== d) cost += overlapArea(rect, c) * 2; });
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = place;
+      }
+    });
+    d.lx = best[0] - d.x;
+    d.ly = best[1] - d.y;
+    taken.push({ x0: best[0] - half, x1: best[0] + half, y0: best[1] - 12, y1: best[1] + 4 });
+  }
 }
 
 const drawn = computed<Drawn[]>(() => {
@@ -80,8 +152,11 @@ const drawn = computed<Drawn[]>(() => {
       active, hover,
       dim: !!focusId && spot.id !== focusId,
       label: hover || active || prefs.showLabels,
+      lx: 0,
+      ly: 0,
     });
   }
+  layoutLabels(out, box);
   // Draw the active and hovered marks last, so they sit on top.
   return out.sort((a, b) => Number(a.active || a.hover) - Number(b.active || b.hover));
 });
@@ -578,7 +653,7 @@ defineExpose({ frame, zoomBy, atFit });
           @pointerenter="ui.hoverSpotId = d.spot.id"
           @pointerleave="ui.hoverSpotId === d.spot.id && (ui.hoverSpotId = null)"
         />
-        <text v-if="d.label" class="mark__label" :y="-(d.ring + 7)" text-anchor="middle">{{ d.spot.label }}</text>
+        <text v-if="d.label" class="mark__label" :x="d.lx" :y="d.ly" text-anchor="middle">{{ d.spot.label }}</text>
         <g
           v-if="d.active && interactive"
           class="mark__handle"
@@ -676,7 +751,7 @@ defineExpose({ frame, zoomBy, atFit });
 }
 
 .mark { transition: opacity 0.12s; }
-.mark--dim { opacity: 0.28; }
+.mark--dim { opacity: 0.45; }
 .mark__halo { fill: none; stroke: rgba(0, 0, 0, 0.6); stroke-width: 4.5; }
 .mark__ring {
   fill: none;

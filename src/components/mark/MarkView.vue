@@ -29,6 +29,16 @@ const activeSpot = computed(() => getSpot(ui.activeSpotId));
 const progress = computed(() => (activeSpot.value ? spotProgress(activeSpot.value, files.value) : null));
 const focus = ref<InstanceType<typeof FocusView> | null>(null);
 
+/** What to do next, as one line. It never wraps, so the photos below do not jump when it changes. */
+const guide = computed<{ kind: 'info' | 'done' | 'placing'; text: string }>(() => {
+  const spot = activeSpot.value;
+  const p = progress.value;
+  if (props.readonly) return { kind: 'info', text: t('guide-readonly') };
+  if (!spot || !p) return { kind: 'info', text: t(spots.value.length ? 'guide-none-active' : 'guide-first') };
+  if (p.complete) return { kind: 'done', text: t('guide-complete', spot.label, p.placed, p.total) };
+  return { kind: 'placing', text: t(p.placed ? 'guide-placing' : 'guide-placing-first', spot.label, p.todo) };
+});
+
 const sizeButtons = computed<ButtonGroupItem[]>(() => [
   { value: 'fit', label: t('grid-size-fit') },
   { value: 's', label: 'S', ariaLabel: t('grid-size-small') },
@@ -140,30 +150,18 @@ onBeforeUnmount(() => {
       <template v-else>
         <div class="mark__bar">
           <!-- What to do next, in one line -->
-          <p class="mark__guide" role="status" :class="{ 'mark__guide--done': progress?.complete }">
-            <template v-if="readonly">
-              <cdx-icon :icon="cdxIconInfoFilled" size="small" />
-              <span>{{ t('guide-readonly') }}</span>
-            </template>
-            <template v-else-if="!activeSpot">
-              <cdx-icon :icon="cdxIconInfoFilled" size="small" />
-              <span>{{ t(spots.length ? 'guide-none-active' : 'guide-first') }}</span>
-            </template>
-            <template v-else-if="progress && progress.complete">
-              <cdx-icon :icon="cdxIconCheck" size="small" />
-              <span>{{ t('guide-complete', activeSpot.label, progress.placed, progress.total) }}</span>
-              <cdx-button size="small" weight="quiet" action="progressive" @click="newSpot">
-                <cdx-icon :icon="cdxIconAdd" size="small" /> {{ t('spots-new') }}
-              </cdx-button>
-            </template>
-            <template v-else-if="progress">
-              <span class="mark__guide-dot" :style="{ background: activeSpot.color }" />
-              <span>{{ t(progress.placed ? 'guide-placing' : 'guide-placing-first', activeSpot.label, progress.todo) }}</span>
-              <cdx-button v-if="progress.placed > 0" size="small" weight="quiet" @click="markRestAbsent">
-                <cdx-icon :icon="cdxIconEyeClosed" size="small" /> {{ t('guide-rest-absent') }}
-              </cdx-button>
-            </template>
-          </p>
+          <div class="mark__guide" :class="{ 'mark__guide--done': guide.kind === 'done' }">
+            <cdx-icon v-if="guide.kind === 'done'" :icon="cdxIconCheck" size="small" />
+            <span v-else-if="guide.kind === 'placing' && activeSpot" class="mark__guide-dot" :style="{ background: activeSpot.color }" />
+            <cdx-icon v-else :icon="cdxIconInfoFilled" size="small" />
+            <p class="mark__guide-text" role="status" :title="guide.text">{{ guide.text }}</p>
+            <cdx-button v-if="guide.kind === 'done'" size="small" weight="quiet" action="progressive" @click="newSpot">
+              <cdx-icon :icon="cdxIconAdd" size="small" /> {{ t('spots-new') }}
+            </cdx-button>
+            <cdx-button v-else-if="guide.kind === 'placing' && progress && progress.placed > 0" size="small" weight="quiet" @click="markRestAbsent">
+              <cdx-icon :icon="cdxIconEyeClosed" size="small" /> {{ t('guide-rest-absent') }}
+            </cdx-button>
+          </div>
 
           <div class="mark__tools">
             <cdx-button
@@ -242,26 +240,34 @@ onBeforeUnmount(() => {
   min-height: 0;
   padding: 8px;
   background: var(--background-color-neutral-subtle);
+  container-type: inline-size;
 }
 
-.mark__bar { flex: none; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.mark__bar { flex: none; display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; min-height: 32px; }
+/* One line, always: its height must not depend on the text, or the photos would jump under the pointer. */
 .mark__guide {
-  flex: 1 1 260px;
+  flex: 1 1 100%;
   min-width: 0;
+  min-height: 28px;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0;
   font-size: 0.875rem;
   line-height: 1.4;
   color: var(--color-base);
 }
-.mark__guide :deep(.cdx-icon) { flex: none; color: var(--color-subtle); }
+.mark__guide-text { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mark__guide :deep(.cdx-button) { flex: none; white-space: nowrap; }
+@container (min-width: 1040px) {
+  .mark__guide { flex: 1 1 0; }
+}
+.mark__guide > :deep(.cdx-icon) { flex: none; color: var(--color-subtle); }
 .mark__guide--done { color: var(--color-success); }
 .mark__guide--done > :deep(.cdx-icon) { color: var(--color-success); }
 .mark__guide-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px var(--border-color-base); }
 
-.mark__tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mark__tools { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-inline-start: auto; }
+.mark__tools :deep(.cdx-button) { white-space: nowrap; }
 .mark__tool--on { background-color: var(--background-color-progressive-subtle) !important; border-color: var(--border-color-progressive) !important; color: var(--color-progressive) !important; }
 .mark__tool--on :deep(.cdx-icon) { color: var(--color-progressive); }
 .mark__context { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--color-subtle); }
