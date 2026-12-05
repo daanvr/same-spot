@@ -9,6 +9,7 @@ import CollectView from './components/collect/CollectView.vue';
 import MarkView from './components/mark/MarkView.vue';
 import AppDialogs from './components/AppDialogs.vue';
 import { auth } from './api/auth';
+import { reportSignIn } from './signin';
 import { refreshFiles, toFileRef } from './api/commons';
 import { isUserPageTitle, loadRemoteSet, wikiUrl } from './api/wikistore';
 import { ApiError } from './api/http';
@@ -30,6 +31,9 @@ const whenAuthReady = () => new Promise<void>((resolve) => {
   if (auth.ready) return resolve();
   const stop = watch(() => auth.ready, (ready) => { if (ready) { stop(); resolve(); } });
 });
+
+// Back from a full-page sign-in (the popup was blocked): say how it went.
+void whenAuthReady().then(() => { if (auth.returned) reportSignIn(toast, !!auth.username); });
 
 const describeError = (err: unknown): string => {
   if (err instanceof InvalidSetError) return err.message === 'newer-schema' ? t('error-newer-schema') : t('error-not-a-set');

@@ -11,6 +11,7 @@ import {
   cdxIconUpload, cdxIconUserAvatar,
 } from '@wikimedia/codex-icons';
 import { auth, login, logout, signedIn, signInConfigured } from '@/api/auth';
+import { reportSignIn } from '@/signin';
 import { openUrlFor, wikiUrl } from '@/api/wikistore';
 import { copyText, downloadSet } from '@/lib/files';
 import { hasUnsavedRemoteChanges, redo, renameSet, store, undo } from '@/stores/sets';
@@ -52,10 +53,8 @@ async function save() {
   if (!signInConfigured.value) { ui.dialog = 'save'; return; }
   if (!signedIn.value) {
     const ok = await login(); // opens its popup synchronously, straight from this click
-    if (!ok) {
-      if (auth.error) toast.error(t('signin-failed', auth.error));
-      return;
-    }
+    reportSignIn(toast, ok, false);
+    if (!ok) return;
   }
   const result = await saveToCommons();
   if (result === 'saved') toast.success(t('save-commons-done'));
@@ -110,9 +109,7 @@ function onAccount(value: unknown) {
 }
 async function signIn() {
   if (!signInConfigured.value) { ui.dialog = 'save'; return; }
-  const ok = await login();
-  if (ok) toast.success(t('signed-in', auth.username ?? ''));
-  else if (auth.error) toast.error(t('signin-failed', auth.error));
+  reportSignIn(toast, await login());
 }
 
 // ---- Settings -----------------------------------------------------------------------------------

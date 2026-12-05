@@ -18,20 +18,22 @@
   <script>
     (function () {
       var q = new URLSearchParams(location.search);
-      var code = q.get('code'), state = q.get('state');
-      var err = q.get('error_description') || q.get('error');
+      var code = q.get('code'), state = q.get('state') || '';
+      // Without a code the server says why: "access_denied" when the user chose Cancel.
+      var error = q.get('error') || '';
+      var message = q.get('error_description') || q.get('message') || '';
       if (window.opener && !window.opener.closed) {
         window.opener.postMessage(
           code
             ? { type: 'same-spot-oauth', code: code, state: state }
-            : { type: 'same-spot-oauth-error', message: err || 'Authorization was cancelled' },
+            : { type: 'same-spot-oauth-error', error: error, message: message },
           location.origin
         );
         window.close();
       } else {
-        location.replace('./' + (code
-          ? '?code=' + encodeURIComponent(code) + '&state=' + encodeURIComponent(state)
-          : ''));
+        location.replace('./?' + (code
+          ? 'code=' + encodeURIComponent(code) + '&state=' + encodeURIComponent(state)
+          : 'oauth_error=' + encodeURIComponent(error) + '&oauth_message=' + encodeURIComponent(message)));
       }
     })();
   </script>

@@ -27,3 +27,26 @@ export function sampleSet(): SpotSet {
   });
   return set;
 }
+
+/** localStorage or sessionStorage of a browser, in memory. */
+export class FakeStorage {
+  private data = new Map<string, string>();
+  writes = 0;
+  failing = false;
+  get length() { return this.data.size; }
+  key(i: number) { return [...this.data.keys()][i] ?? null; }
+  getItem(key: string) { return this.data.get(key) ?? null; }
+  setItem(key: string, value: string) {
+    if (this.failing) throw new Error('QuotaExceededError');
+    this.writes++;
+    this.data.set(key, String(value));
+  }
+  removeItem(key: string) { this.data.delete(key); }
+  clear() { this.data.clear(); }
+  /** What a newly opened window starts with: its own copy. */
+  copy() {
+    const twin = new FakeStorage();
+    for (const [key, value] of this.data) twin.data.set(key, value);
+    return twin;
+  }
+}

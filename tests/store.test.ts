@@ -7,23 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSet } from '../src/lib/model';
-import { file } from './helpers';
-
-class FakeStorage {
-  private data = new Map<string, string>();
-  writes = 0;
-  failing = false;
-  get length() { return this.data.size; }
-  key(i: number) { return [...this.data.keys()][i] ?? null; }
-  getItem(key: string) { return this.data.get(key) ?? null; }
-  setItem(key: string, value: string) {
-    if (this.failing) throw new Error('QuotaExceededError');
-    this.writes++;
-    this.data.set(key, String(value));
-  }
-  removeItem(key: string) { this.data.delete(key); }
-  clear() { this.data.clear(); }
-}
+import { FakeStorage, file } from './helpers';
 
 function fakeWindow() {
   const listeners = new Map<string, Array<(ev: unknown) => void>>();
