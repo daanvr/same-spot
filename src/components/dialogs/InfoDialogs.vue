@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /** The small explanatory dialogs: keyboard shortcuts, about, and "sign-in is not set up here". */
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { CdxDialog } from '@wikimedia/codex';
 import { downloadSet } from '@/lib/files';
 import { config } from '@/config';
+import { route } from '@/router';
 import { store } from '@/stores/sets';
 import { ui } from '@/stores/ui';
 import { t } from '@/i18n';
@@ -14,7 +15,17 @@ const dialog = (name: typeof ui.dialog) => computed({
 });
 const shortcutsOpen = dialog('shortcuts');
 const aboutOpen = dialog('about');
-const saveOpen = dialog('save');
+
+// Logging in is not set up on this site: said in the words of what the user asked for, saving or logging in.
+type Wanted = 'save' | 'signin';
+const isWanted = (name: typeof ui.dialog): name is Wanted => name === 'save' || name === 'signin';
+/** Kept while the dialog closes, so that its words do not change on the way out. */
+const wanted = ref<Wanted>('save');
+watch(() => ui.dialog, (name) => { if (isWanted(name)) wanted.value = name; }, { immediate: true });
+const saveOpen = computed({
+  get: () => isWanted(ui.dialog),
+  set: (v: boolean) => { if (!v && isWanted(ui.dialog)) ui.dialog = null; },
+});
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const mod = mac ? '⌘' : 'Ctrl';
@@ -53,8 +64,10 @@ const groups = computed<{ title: string; items: Shortcut[] }[]>(() => [
   },
 ]);
 
+/** The set the user is working in: on the overview there is none to offer as a file. */
+const current = computed(() => (store.set && (route.name === 'collect' || route.name === 'mark') ? store.set : null));
 function downloadCurrent() {
-  if (store.set) downloadSet(store.set);
+  if (current.value) downloadSet(current.value);
   saveOpen.value = false;
 }
 </script>
@@ -108,14 +121,14 @@ function downloadCurrent() {
 
   <cdx-dialog
     v-model:open="saveOpen"
-    :title="t('save-info-title')"
-    :primary-action="store.set ? { label: t('menu-download'), actionType: 'progressive' } : undefined"
+    :title="wanted === 'signin' ? t('signin-info-title') : t('save-info-title')"
+    :primary-action="current ? { label: t('menu-download'), actionType: 'progressive' } : undefined"
     :default-action="{ label: t('close') }"
     @primary="downloadCurrent"
     @default="saveOpen = false"
   >
-    <p>{{ t('save-info-text') }}</p>
-    <p>{{ t('save-info-meanwhile') }}</p>
+    <p>{{ wanted === 'signin' ? t('signin-info-text') : t('save-info-text') }}</p>
+    <p>{{ wanted === 'signin' ? t('signin-info-meanwhile') : t('save-info-meanwhile') }}</p>
   </cdx-dialog>
 </template>
 

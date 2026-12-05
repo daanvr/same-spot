@@ -356,6 +356,9 @@
 	"save-info-title": "Title of the dialog shown when saving to Commons has not been set up on this website.",
 	"save-info-text": "Explanation in that dialog.",
 	"save-info-meanwhile": "Second paragraph of that dialog.",
+	"signin-info-title": "Title of the dialog shown when the user presses {{msg-same-spot|account-login}} and logging in has not been set up on this website.",
+	"signin-info-text": "Explanation in that dialog. Compare {{msg-same-spot|save-info-text}}, which is shown when the user wanted to save a set.",
+	"signin-info-meanwhile": "Second paragraph of that dialog.",
 
 	"shortcuts-group-photo": "Heading in the list of keyboard shortcuts: those that work on a photo.",
 	"shortcuts-group-general": "Heading in the list of keyboard shortcuts: those that work everywhere.",

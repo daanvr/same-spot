@@ -108,7 +108,7 @@ function onAccount(value: unknown) {
   }
 }
 async function signIn() {
-  if (!signInConfigured.value) { ui.dialog = 'save'; return; }
+  if (!signInConfigured.value) { ui.dialog = 'signin'; return; }
   reportSignIn(toast, await login());
 }
 

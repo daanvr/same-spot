@@ -356,6 +356,9 @@
 	"save-info-title": "Saving to Commons is not available here yet",
 	"save-info-text": "Your set is stored in this browser and is still there when you come back. Logging in with a Wikimedia account, which lets you save sets to your Commons user page and open them on another device, has not been set up for this site yet.",
 	"save-info-meanwhile": "Until then you can download the set as a file and import it anywhere.",
+	"signin-info-title": "Logging in is not available here yet",
+	"signin-info-text": "Logging in with a Wikimedia account, which lets you save sets to your Commons user page and open them on another device, has not been set up for this site yet. Your sets stay stored in this browser.",
+	"signin-info-meanwhile": "Until then you can download a set as a file and import it anywhere.",
 
 	"shortcuts-group-photo": "On a photo",
 	"shortcuts-group-general": "Everywhere",

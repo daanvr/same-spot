@@ -356,6 +356,9 @@
 	"save-info-title": "Opslaan op Commons is hier nog niet beschikbaar",
 	"save-info-text": "Je set is in deze browser bewaard en staat er nog als je terugkomt. Aanmelden met een Wikimedia-account, waarmee je sets onder je gebruikerspagina op Commons kunt opslaan en op een ander apparaat kunt openen, is voor deze site nog niet ingesteld.",
 	"save-info-meanwhile": "Tot die tijd kun je de set als bestand downloaden en overal importeren.",
+	"signin-info-title": "Aanmelden is hier nog niet beschikbaar",
+	"signin-info-text": "Aanmelden met een Wikimedia-account, waarmee je sets onder je gebruikerspagina op Commons kunt opslaan en op een ander apparaat kunt openen, is voor deze site nog niet ingesteld. Je sets blijven in deze browser bewaard.",
+	"signin-info-meanwhile": "Tot die tijd kun je een set als bestand downloaden en overal importeren.",
 
 	"shortcuts-group-photo": "Op een foto",
 	"shortcuts-group-general": "Overal",
