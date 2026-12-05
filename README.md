@@ -23,6 +23,14 @@ your work is kept in your browser until you choose to save it to your Commons us
   has structured data.
 - **Category** – with autocomplete; step into subcategories or include them all (five levels
   deep).
+- **Map** – find photos by where they are. Click a point and set a radius (10 m to 10 km),
+  or draw an area of any shape. Every photo on Commons with a location inside it shows as a
+  dot on the map and in the list, nearest first. Commons can hold two locations for a photo:
+  where the subject is (the *object location*) and where the camera stood. The tool goes by
+  the subject's location and, for photos that have none, by the camera's; you can also go by
+  one of the two only. Click a dot to see the photos at that place, hover over a photo to
+  find its dot, or add everything in the area at once. A spot that has coordinates offers
+  *Find photos near this spot*, which opens this map around it.
 - **Uploader** – everything one person uploaded, newest first.
 - **Search** – Commons full-text search, including keywords such as `incategory:`.
 - **Paste a list** – file names, file page links or M-ids.
@@ -38,7 +46,8 @@ spot so you can compare them side by side.
 **3. Place it on the map.** Set coordinates on satellite imagery (or a street map) and drag
 the circle's handle to say how coarse the location is. Coordinates can also be pasted, taken
 from the linked Wikidata item or from a photo's object location; camera positions of the
-photos can be shown too.
+photos can be shown too. Once a spot has coordinates, *Find photos near this spot* looks for
+more photos of it on the map (see *Map* above).
 
 **Keep and share it.** Sets are stored in the browser as you work, with undo and redo. They
 can be saved as a page under your own Commons user page, opened again on another device,
@@ -229,6 +238,22 @@ Allow, renewal, a second tab, popups blocked, logging out) with made-up tokens a
 "who am I" answered locally: nothing leaves the computer and no account is involved. It
 needs Chrome, Chromium or Edge (`CHROME_PATH` to point at one).
 
+### Finding photos by location
+
+[`src/api/located.ts`](src/api/located.ts) asks Commons' location search (`geosearch` of the
+GeoData extension) for the files in a box of latitudes and longitudes, with all the
+coordinates of each file, so that both the camera's and the subject's location are known.
+The server gives at most 500 files per box, the ones nearest to its middle, and has no next
+page. A box that comes back full is therefore cut into four and asked again, from the middle
+of the area outwards, until every box is complete or 24 boxes or 2,000 files have been
+fetched. Requests go one at a time. When the search answers that it is too busy, the tool
+waits and tries again (up to five times per box) and keeps what it already found; answers
+are kept in memory for ten minutes, so trying again continues where it stopped.
+[`src/lib/area.ts`](src/lib/area.ts) holds the geometry (circles, polygons, boxes), without
+the DOM and unit-tested. Whether a file counts as in the area is decided in the browser,
+from the location that was chosen: the subject's, the camera's, or the subject's when there
+is one.
+
 ### The top bar at every width
 
 The same command then sweeps the top bar from 320 to 1920 px ([`e2e/header.mjs`](e2e/header.mjs)),
@@ -293,6 +318,14 @@ check and publishes `dist/` to GitHub Pages
 
 - The spot is a circle, not an outline.
 - Photos only: audio, video and PDF files are left out of search results.
+- A set holds up to 60 photos.
+- The map search covers an area up to about 45 km across and fetches at most 2,000 located
+  files, in at most 24 boxes. Where there are more, it says the list is incomplete and shows
+  what it found, working outwards from the middle; make the area smaller to see the rest.
+  Photos without coordinates on Commons cannot be found this way.
+- Clicking a point and drawing an area on the map need a mouse or a touch screen. With the
+  keyboard, search for a place on the map or start from a spot, and set the radius with the
+  slider.
 - Saving to Commons from the public site needs the OAuth client to be registered (see
   *Sign-in*).
 - The *depicts* export produces statements for QuickStatements; the tool does not write

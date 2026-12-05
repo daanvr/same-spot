@@ -22,6 +22,9 @@ interface Prefs {
   autoAdvance: boolean;
   context: number;
   seenIntro: boolean;
+  /** Collecting by location: which position counts ('best', 'object' or 'camera') and the radius around a point, in metres. */
+  locateMode: string;
+  locateRadius: number;
 }
 
 const defaults: Prefs = {
@@ -35,6 +38,8 @@ const defaults: Prefs = {
   autoAdvance: true,
   context: 3,
   seenIntro: false,
+  locateMode: 'best',
+  locateRadius: 150,
 };
 
 function loadPrefs(): Prefs {
@@ -76,6 +81,8 @@ export const ui = reactive({
   resetViewsTick: 0,
   /** Spot whose name field should take focus (after creating it). */
   renameSpotId: null as string | null,
+  /** A place to show the located photos around, for the Collect step to take up (once). */
+  near: null as null | { lat: number; lon: number; radius: number },
   /** Dialogs. */
   dialog: null as null | 'export' | 'shortcuts' | 'save' | 'signin' | 'openRemote' | 'about' | 'details',
 });
@@ -87,6 +94,9 @@ export function setActiveSpot(id: string | null) {
     ui.geoArmed = false;
   }
 }
+
+/** How far around a spot to look for photos: the usual radius, or wider for a spot that is itself large. */
+export const radiusAround = (spotRadius: number) => Math.max(prefs.locateRadius, 2 * (spotRadius || 0));
 
 export function showOnMap(spotId: string) {
   prefs.showMap = true;

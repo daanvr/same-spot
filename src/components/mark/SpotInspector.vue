@@ -4,14 +4,15 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { CdxButton, CdxIcon, CdxTextArea, CdxTextInput } from '@wikimedia/codex';
 import { useToast } from '@/toast';
 import {
-  cdxIconClose, cdxIconEyeClosed, cdxIconLogoWikidata, cdxIconMapPin, cdxIconMapPinAdd, cdxIconTrash,
+  cdxIconClose, cdxIconEyeClosed, cdxIconImageGallery, cdxIconLogoWikidata, cdxIconMapPin, cdxIconMapPinAdd, cdxIconTrash,
 } from '@wikimedia/codex-icons';
 import WikidataLookup from '../WikidataLookup.vue';
 import { getItems, itemUrl, type ItemDetails, type ItemSuggestion } from '@/api/wikidata';
 import { formatLatLon, formatMeters, parseLatLon } from '@/lib/geo';
 import { isPlaced, markPixels, SPOT_COLORS, spotProgress, type Spot } from '@/lib/model';
 import { commit, removeSpot, store, updateSpot } from '@/stores/sets';
-import { prefs, setActiveSpot, showOnMap, ui } from '@/stores/ui';
+import { prefs, radiusAround, setActiveSpot, showOnMap, ui } from '@/stores/ui';
+import { go, setPath } from '@/router';
 import { fmtNumber, locale, t } from '@/i18n';
 
 const props = defineProps<{ spot: Spot; readonly?: boolean }>();
@@ -122,6 +123,13 @@ function setRadius(radius: number) {
 function armMap() {
   prefs.showMap = true;
   ui.geoArmed = !ui.geoArmed;
+}
+/** On to the Collect step, with its map on the photos that Commons has a location for around this spot. */
+function findNearby() {
+  const g = props.spot.geo;
+  if (!g || !store.set) return;
+  ui.near = { lat: g.lat, lon: g.lon, radius: radiusAround(g.radius) };
+  go(setPath(store.set.id, 'collect'));
 }
 function removeGeo() {
   updateSpot(props.spot.id, { geo: undefined });
@@ -289,6 +297,11 @@ defineExpose({ focusName });
           />
         </label>
         <p class="insp__help">{{ t('inspector-geo-radius-help') }}</p>
+        <div v-if="!readonly" class="insp__buttons">
+          <cdx-button weight="quiet" size="small" action="progressive" @click="findNearby">
+            <cdx-icon :icon="cdxIconImageGallery" size="small" /> {{ t('inspector-geo-nearby') }}
+          </cdx-button>
+        </div>
       </template>
       <template v-else-if="!readonly">
         <div class="insp__buttons">

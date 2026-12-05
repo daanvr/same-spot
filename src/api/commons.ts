@@ -53,12 +53,21 @@ export function htmlToText(html: unknown, max = 300): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-function coordsOf(page: QueryPage): { camera?: LatLon; object?: LatLon } {
+/**
+ * The positions Commons has for a file (asked for with coprimary=all and
+ * coprop=type). {{Location}} says where the camera stood: the page's primary
+ * coordinate, always of type "camera". Anything else says where the subject
+ * is: {{Object location}} gives a secondary coordinate of type "object", or of
+ * the type its author wrote, such as "landmark"; a few pages carry a primary
+ * coordinate of such a type from another template. (Checked against the
+ * module behind both templates and against live answers, December 2026.)
+ */
+export function coordsOf(page: QueryPage): { camera?: LatLon; object?: LatLon } {
   const out: { camera?: LatLon; object?: LatLon } = {};
   for (const c of (page.coordinates || []) as any[]) {
     if (typeof c?.lat !== 'number' || typeof c?.lon !== 'number') continue;
     const p = { lat: round6(c.lat), lon: round6(c.lon) };
-    if (c.primary || c.type === 'camera') out.camera ||= p;
+    if (c.type === 'camera' || (c.primary && !c.type)) out.camera ||= p;
     else out.object ||= p;
   }
   return out;

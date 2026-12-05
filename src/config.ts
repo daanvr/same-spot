@@ -44,6 +44,17 @@ export const config = Object.freeze({
 
   searchPageSize: 40,
   maxFilesPerSet: 60,
+
+  /**
+   * Finding photos by their location (src/api/located.ts). One search asks the
+   * server for at most this many boxes and keeps at most this many files; an
+   * area that needs more is reported as incomplete.
+   */
+  locateMaxBoxes: 24,
+  locateMaxFiles: 2000,
+  /** The largest area that can be searched: a circle's radius in metres, a polygon's surrounding box in km². */
+  locateMaxRadius: 10_000,
+  locateMaxBoxKm2: 2000,
 });
 
 export type Config = typeof config;
