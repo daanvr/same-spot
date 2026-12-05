@@ -1,0 +1,43 @@
+/* Page-level styles. Colours come from Codex design tokens (CSS custom
+   properties), so light and dark mode follow from swapping the token set. */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { height: 100%; margin: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, Helvetica, Arial, sans-serif;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--color-base);
+  background: var(--background-color-base);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#app { height: 100%; }
+
+a { color: var(--color-progressive); }
+a:hover { color: var(--color-progressive--hover); }
+
+h1, h2, h3, h4 { line-height: 1.3; }
+
+button { font-family: inherit; }
+
+:focus-visible { outline-color: var(--color-progressive); }
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Codex icons inside buttons inherit the button's colour. */
+.cdx-button .cdx-icon { color: inherit; }
+
+::selection { background: var(--background-color-progressive-subtle--active, #b6d4fb); }

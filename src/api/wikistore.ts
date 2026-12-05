@@ -45,9 +45,12 @@ export const pageTitleFor = (username: string, set: Pick<SpotSet, 'id' | 'title'
 export const wikiUrl = (title: string) =>
   config.commonsWiki + encodeURIComponent(title.replace(/ /g, '_')).replace(/%2F/g, '/').replace(/%3A/g, ':');
 
+/** Route (without the leading "#/") that opens a saved page in the tool. */
+export const openPath = (pageTitle: string) =>
+  `open/${encodeURIComponent(pageTitle.replace(/ /g, '_')).replace(/%2F/g, '/').replace(/%3A/g, ':')}`;
+
 /** Deep link that opens a saved page in the tool. */
-export const openUrlFor = (pageTitle: string) =>
-  `${config.toolUrl}#/open/${encodeURIComponent(pageTitle.replace(/ /g, '_')).replace(/%2F/g, '/').replace(/%3A/g, ':')}`;
+export const openUrlFor = (pageTitle: string) => `${config.toolUrl}#/${openPath(pageTitle)}`;
 
 /** Does this title look like a page the tool may load a set from? */
 export function isUserPageTitle(title: string): boolean {
