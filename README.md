@@ -1,8 +1,243 @@
 # Same Spot
 
-Mark the **same spot** across several Wikimedia Commons files: pixel-precise, with a
-radius, an optional Wikidata item and optional geocoordinates.
+Point out the **same real-world spot on several photos** from Wikimedia Commons: an exact
+point such as a crack in a wall, or an area such as a whole building. Give the spot a size, a
+Wikidata item and coordinates with a radius, and see it light up on every photo and on the
+map at once.
 
-Live: https://daanvr.github.io/same-spot/
+**Live: <https://daanvr.github.io/same-spot/>** — open it and choose *Try the example*.
 
-_This README is completed as the tool is built._
+It is a static web app (Vue 3, TypeScript, [Codex](https://doc.wikimedia.org/codex/), Leaflet).
+There is no server: photos and search results come straight from Commons and Wikidata, and
+your work is kept in your browser until you choose to save it to your Commons user page.
+
+## What it does
+
+**1. Collect photos** of one place, in any mix of these ways:
+
+- **Depicts** – type what the photos show in plain words, pick the matching Wikidata item
+  from the suggestions, and get every file whose structured data says it depicts that item
+  (`haswbstatement:P180=…`). The item's Commons category is offered alongside, because not
+  every photo has structured data.
+- **Category** – with autocomplete; step into subcategories or include them all (five levels
+  deep).
+- **Uploader** – everything one person uploaded, newest first.
+- **Search** – Commons full-text search, including keywords such as `incategory:`.
+- **Paste a list** – file names, file page links or M-ids.
+
+A set holds up to 60 photos; ten or twelve fit on one screen without scrolling.
+
+**2. Mark the spot.** Click the same spot in every photo. Drag the ring to say how large it
+is; a radius of zero is an exact point. Scroll to zoom up to 8× for pixel precision, nudge
+with the arrow keys by one image pixel, or say *not visible here*. **Hover over a spot and it
+lights up on every photo and on the map**; *Close-up* zooms all photos in on the selected
+spot so you can compare them side by side.
+
+**3. Place it on the map.** Set coordinates on satellite imagery (or a street map) and drag
+the circle's handle to say how coarse the location is. Coordinates can also be pasted, taken
+from the linked Wikidata item or from a photo's object location; camera positions of the
+photos can be shown too.
+
+**Keep and share it.** Sets are stored in the browser as you work, with undo and redo. They
+can be saved as a page under your own Commons user page, opened again on another device,
+and shared with a link that anyone can open read-only and copy. Export as a JSON file, a
+CSV table, or as *depicts* statements with the marked area (QuickStatements format).
+
+The interface is available in English and Dutch, in light and dark mode, and can be used
+with the keyboard (press <kbd>?</kbd> for the shortcuts).
+
+## How positions are stored
+
+Positions are **fractions of the original image**, never thumbnail pixels: `x` from the left
+edge (of the width), `y` from the top edge (of the height) and the radius `r` as a fraction of
+the image **width**. They hold at any zoom level and at any resolution. The file's
+dimensions and SHA-1 at the time of marking are kept too, so pixel values can be derived and
+an overwritten file is noticed.
+
+```jsonc
+{
+  "schema": "same-spot/1",
+  "id": "exampledomtower",
+  "title": "Dom Tower of Utrecht (example)",
+  "description": "optional",
+  "files": [
+    {
+      "mid": "M23817054",                 // MediaInfo id: survives a file rename
+      "title": "File:Example.jpg",
+      "width": 4000, "height": 3000,       // of the original that was marked
+      "mime": "image/jpeg", "sha1": "…", "timestamp": "…",
+      "url": "https://upload.wikimedia.org/…", "thumb": "https://upload.wikimedia.org/…",
+      "artist": "…", "license": "CC BY-SA 4.0",
+      "camera": { "lat": 52.09, "lon": 5.12 }, "object": null
+    }
+  ],
+  "spots": [
+    {
+      "id": "k3m9x2pa",
+      "label": "Whole tower",
+      "color": "#00b3ff",
+      "item": { "id": "Q3368242", "label": "Dom Tower of Utrecht" },   // optional
+      "geo": { "lat": 52.09065, "lon": 5.121319, "radius": 15 },      // optional, radius in metres
+      "note": "optional",
+      "marks": {
+        "M23817054": { "x": 0.5123, "y": 0.4071, "r": 0.18 },   // r = 0: an exact point
+        "M1234567": { "absent": true }                           // looked for, not visible
+        // no entry: not looked at yet
+      }
+    }
+  ],
+  "created": "2026-12-05T00:00:00.000Z",
+  "modified": "2026-12-05T00:00:00.000Z"
+}
+```
+
+Everything that is read back in (from browser storage, an imported file or a wiki page) goes
+through `normalizeSet` in [`src/lib/model.ts`](src/lib/model.ts): unknown fields are dropped,
+numbers are range-checked and media URLs must point at Wikimedia's upload hosts.
+
+### Exports
+
+| Export | Contents |
+| --- | --- |
+| Complete file (JSON) | The set as above. Can be imported again anywhere. |
+| Table (CSV) | One row per spot per photo: spot, Wikidata item, coordinates, file, M-id, status, `x` `y` `radius` as fractions, the same in pixels on the original, and the area as a IIIF `pct:` region. |
+| Depicts statements | For spots with a Wikidata item: `M… P180 Q… P2677 "pct:x,y,w,h"` lines for QuickStatements – *depicts* with *relative position within image* as qualifier. Nothing is edited by the tool itself. |
+
+## Where your work is kept
+
+**In the browser first.** Every change is written to `localStorage` (`samespot:index`,
+`samespot:set:<id>`, `samespot:prefs`). Nothing leaves the device. The tool can be open in
+several tabs: a tab that changed nothing never writes, and tabs follow each other's changes.
+
+**On Commons, when you ask for it.** *Save to Commons* writes the set to
+
+```
+User:<your name>/Same Spot/<title>-<id>
+```
+
+as an ordinary wikitext page: a short summary (title, description, the spots with their
+Wikidata items and coordinates, a gallery of the files, a link that opens the set in the
+tool) followed by the JSON in a `<syntaxhighlight>` block. Text that came from a person is
+wrapped in `<nowiki>` and wikitext-significant characters inside the JSON are written as
+`\uXXXX`, so nothing in a set can act as wikitext. An ordinary page was chosen over a
+`.json` page because it needs only the *edit pages* grants, not the far more sensitive *edit
+your user CSS/JSON/JavaScript* grant.
+
+Saving is always an explicit action – it is a public edit under your name. The tool
+remembers which revision it last saw; if the page was changed elsewhere since, it asks which
+version to keep instead of overwriting. Reading a saved set needs no account.
+
+## Sign-in
+
+Sign-in uses OAuth 2.0 (authorization code with PKCE) against Meta-Wiki, entirely in the
+browser: there is no client secret and no backend.
+
+> **Status:** the OAuth client for the public site has not been registered yet, so on
+> <https://daanvr.github.io/same-spot/> *Save to Commons* and *Log in* explain that this is
+> not available yet. Everything else works, including opening sets other people saved. The
+> requests the sign-in needs were checked from that origin (Meta's token endpoint and the
+> Commons APIs answer cross-origin), so registering the client is the only step left.
+
+To switch it on:
+
+1. Go to <https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose/oauth2>.
+2. Fill in:
+   - **Application name:** Same Spot
+   - **Callback URL:** `https://daanvr.github.io/same-spot/callback.html`
+   - **Client is confidential:** *unchecked* (a public client; PKCE is used)
+   - **Allowed grant types:** authorization code, refresh token
+   - **Applicable project:** `commonswiki`
+   - **Grants:** *Edit existing pages* and *Create, edit, and move pages* (plus the basic
+     rights). Nothing else is needed.
+3. Put the client ID you get in `oauthClientId` in [`src/config.ts`](src/config.ts) and push.
+   The client ID is public; there is no secret to keep.
+
+Until the consumer is approved it only works for the account that registered it.
+
+## Development
+
+Requires Node 22 or newer.
+
+```bash
+npm install
+npm run dev          # http://localhost:5183
+npm test             # unit tests (vitest)
+npm run build        # type-check and build into dist/
+npm run preview      # serve the build on http://localhost:5184
+npm run check:secrets
+```
+
+### Signing in locally
+
+Copy `oauth_config.example.json` to `oauth_config.local.json` (git-ignored) and fill in one of:
+
+- `accessToken` – an *owner-only* OAuth 2.0 access token from Meta-Wiki. The dev server
+  then acts as you without any sign-in step; the header shows a `DEV` badge.
+- `clientId` – the client ID of a consumer whose callback is
+  `http://localhost:5183/callback.html`, to exercise the real sign-in flow.
+
+That file is read **at run time, by a development build, on a loopback host only**
+([`src/api/devOverride.ts`](src/api/devOverride.ts)). It is not imported, not a `VITE_*`
+variable and not in `public/`, so neither the token nor the code path can end up in a
+production bundle. `npm run check:secrets` fails if anything token-shaped is found in `dist/`
+or in a tracked file; CI runs it before every deploy.
+
+### Layout
+
+```
+src/
+  api/          Commons, Wikidata, OAuth and the wiki page store
+  lib/          data model, page format, exports, geometry – no DOM, unit-tested
+  stores/       the sets in this browser (undo, persistence), sync with Commons, UI state
+  components/   collect/ (step 1), mark/ (step 2: photos, spots, map), dialogs/
+  i18n/         en.json, nl.json, qqq.json (message documentation)
+public/         callback.html (OAuth redirect target), the bundled example set
+tests/          vitest
+scripts/        check-no-secrets.mjs, i18n-keys.mjs
+```
+
+### Translations
+
+Messages are in the banana format used across Wikimedia (`$1` parameters,
+`{{PLURAL:$1|one|other}}`), one file per language in `src/i18n/`, documented in `qqq.json`.
+To add a language, add `<code>.json`, register it in `src/i18n/index.ts` and in
+`tests/i18n.test.ts`. The tests check that every language has every message with the same
+parameters, that every message is documented, and that the source uses no key that does
+not exist.
+
+### Deployment
+
+Every push to `main` runs the tests, builds, runs the secrets check and publishes `dist/` to
+GitHub Pages ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)).
+
+## Security and privacy
+
+- **No access token in the published site.** See *Signing in locally* above.
+- **Content-Security-Policy** on the built page: scripts only from the site itself; requests
+  only to Commons, Wikidata and Meta-Wiki; images only from Wikimedia's media hosts and the
+  two map tile services.
+- **Nothing from a set is trusted**: sets are validated on every read, and labels, notes
+  and file names are never interpreted as HTML or wikitext.
+- **Edits happen only when you press Save**, only to pages under your own user page, with an
+  edit summary that names the tool.
+- **What third parties see:** Wikimedia (photos, search), Esri (satellite imagery) and
+  OpenStreetMap (street map) receive ordinary requests from your browser, and with them your
+  IP address. There is no analytics and no other server.
+
+## Limits
+
+- The spot is a circle, not an outline.
+- Photos only: audio, video and PDF files are left out of search results.
+- Saving to Commons from the public site needs the OAuth client to be registered (see
+  *Sign-in*).
+- The *depicts* export produces statements for QuickStatements; the tool does not write
+  structured data itself.
+
+## Credits
+
+Built with [Codex](https://doc.wikimedia.org/codex/), the Wikimedia design system, and with
+[Vue](https://vuejs.org/) and [Leaflet](https://leafletjs.com/). Satellite imagery © Esri and
+its data providers; street map © OpenStreetMap contributors. Photos in the example are by
+their authors on Wikimedia Commons, under the licences shown in the tool.
+
+No licence has been chosen for this repository yet.

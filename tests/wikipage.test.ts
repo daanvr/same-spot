@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { decodeSetPage, encodeSetPage, wikiSafeJson } from '../src/lib/wikipage';
+import { countMarks, decodeSetPage, encodeSetPage, wikiSafeJson } from '../src/lib/wikipage';
 import { createSet, normalizeSet } from '../src/lib/model';
+import { sampleSet } from './helpers';
 
 const HOSTS = ['upload.wikimedia.org', 'thumb.wikimedia.org'];
 const opts = { openUrl: 'https://example.org/#/open/User:X/Same_Spot/y', toolName: 'Same Spot', linkable: true };
@@ -77,5 +78,16 @@ describe('wiki page format', () => {
     const page = encodeSetPage(createSet('A'), { ...opts, linkable: false });
     expect(page).toContain('<code><nowiki>https://example.org/');
     expect(page).not.toContain('[https://');
+  });
+});
+
+describe('edit summary', () => {
+  it('counts the marks that were placed, not the photos where a spot is not visible', () => {
+    const set = sampleSet();
+    expect(countMarks(set)).toBe(1);
+    set.spots[0].marks.M3 = { x: 0.1, y: 0.2, r: 0 };
+    set.spots.push({ id: 'spot2', label: 'Crack', color: '#00b3ff', marks: { M1: { x: 0.3, y: 0.3, r: 0.01 }, M2: { absent: true } } });
+    expect(countMarks(set)).toBe(3);
+    expect(countMarks(createSet('Empty'))).toBe(0);
   });
 });

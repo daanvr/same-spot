@@ -16,7 +16,8 @@ const el = ref<HTMLElement | null>(null);
 const area = reactive({ w: 0, h: 0 });
 const GAP = 8;
 const HEAD = 30;
-const MIN_TILE_H = 190;
+/** Below this a tile is too small to point at anything: the grid scrolls instead. */
+const MIN_TILE_H = 124;
 
 const layout = computed(() => {
   const n = props.files.length;
@@ -40,8 +41,8 @@ const layout = computed(() => {
   }
   if (best.rowH < MIN_TILE_H) {
     // Too many photos to fit comfortably: keep a usable size and scroll.
-    const cols = Math.max(1, Math.floor((area.w + GAP) / (260 + GAP)));
-    return { cols, rowH: MIN_TILE_H + 20, scroll: true };
+    const cols = Math.max(1, Math.floor((area.w + GAP) / (200 + GAP)));
+    return { cols, rowH: 180, scroll: true };
   }
   return { cols: best.cols, rowH: Math.floor(best.rowH), scroll: false };
 });

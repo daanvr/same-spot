@@ -214,6 +214,38 @@ function syncSpots() {
     }
   }
   for (const id of [...spotLayers.keys()]) if (!seen.has(id)) removeSpotLayers(id);
+  arrangeTips();
+}
+
+/** Where a pin's name goes: above it by default, on another side when pins share a place. */
+const TIP_SIDES: Array<{ direction: L.Direction; offset: L.PointTuple }> = [
+  { direction: 'top', offset: [0, -13] },
+  { direction: 'bottom', offset: [0, 13] },
+  { direction: 'right', offset: [13, 0] },
+  { direction: 'left', offset: [-13, 0] },
+];
+
+/**
+ * Spots are often at (nearly) the same place — a detail of a building and the
+ * building itself. Their names would be printed on top of each other, so each
+ * pin that is close to an earlier one puts its name on the next free side.
+ */
+function arrangeTips() {
+  if (!map) return;
+  const placed: L.Point[] = [];
+  for (const spot of spots.value) {
+    const tip = spotLayers.get(spot.id)?.marker.getTooltip();
+    if (!tip || !spot.geo) continue;
+    const point = map.latLngToContainerPoint([spot.geo.lat, spot.geo.lon]);
+    const near = placed.filter((q) => q.distanceTo(point) < 34).length;
+    placed.push(point);
+    const side = TIP_SIDES[near % TIP_SIDES.length];
+    if (tip.options.direction !== side.direction) {
+      tip.options.direction = side.direction;
+      tip.options.offset = L.point(side.offset);
+      tip.update();
+    }
+  }
 }
 
 // ---- Camera positions ---------------------------------------------------------------------
@@ -311,8 +343,21 @@ function onMapClick(e: L.LeafletMouseEvent) {
   ui.geoArmed = false;
 }
 
+/** Leaflet's own zoom buttons, named in the interface language. */
+function nameZoomButtons() {
+  const box = map?.zoomControl?.getContainer();
+  if (!box) return;
+  for (const [selector, text] of [['.leaflet-control-zoom-in', t('zoom-in')], ['.leaflet-control-zoom-out', t('zoom-out')]]) {
+    const button = box.querySelector<HTMLElement>(selector);
+    if (!button) continue;
+    button.title = text;
+    button.setAttribute('aria-label', text);
+  }
+}
+
 onMounted(() => {
   map = L.map(el.value!, { zoomControl: true, attributionControl: true, worldCopyJump: true, zoomSnap: 0.5 });
+  nameZoomButtons();
   map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
   bases.satellite = L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, {
     maxNativeZoom: 19,
@@ -330,6 +375,7 @@ onMounted(() => {
   ];
   group.addTo(map);
   map.on('click', onMapClick);
+  map.on('zoomend', arrangeTips);
   applyLayers();
   map.setView([25, 5], 2);
   syncSpots();
@@ -350,6 +396,7 @@ onBeforeUnmount(() => {
 });
 
 watch(() => [prefs.mapLayer, prefs.mapLabels], applyLayers);
+watch(locale, nameZoomButtons);
 watch(() => [spots.value, ui.activeSpotId, ui.hoverSpotId, props.readonly, locale.value], syncSpots, { deep: true });
 watch(() => [files.value, ui.hoverMid, prefs.showCameras], syncCameras, { deep: true });
 watch(() => store.set?.id, () => { syncSpots(); syncCameras(); fitAll(false); });

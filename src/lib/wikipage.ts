@@ -70,6 +70,10 @@ export interface EncodeOptions {
   linkable: boolean;
 }
 
+/** How many times a spot is actually marked on a file ("not visible here" does not count). */
+export const countMarks = (set: SpotSet): number =>
+  set.spots.reduce((n, spot) => n + Object.values(spot.marks).filter((m) => isPlaced(m)).length, 0);
+
 /** Characters a MediaWiki page title can never contain: a name with one of them is not written as wikitext. */
 const UNSAFE_IN_TITLE = /[[\]{}|<>#\n\r\t\u007f]/;
 
@@ -104,7 +108,7 @@ function spotLines(set: SpotSet): string[] {
 export function encodeSetPage(set: SpotSet, opts: EncodeOptions): string {
   const title = nowikiText(set.title);
   const description = set.description ? nowikiText(set.description) : '';
-  const marks = set.spots.reduce((n, s) => n + Object.keys(s.marks).length, 0);
+  const marks = countMarks(set);
   const link = opts.linkable
     ? `[${opts.openUrl} Open this set in ${opts.toolName}]`
     : `Open this set in ${opts.toolName}: <code><nowiki>${nowikiText(opts.openUrl)}</nowiki></code>`;

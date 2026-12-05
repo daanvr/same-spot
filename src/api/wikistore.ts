@@ -10,7 +10,7 @@
 import { config } from '../config';
 import { api, ApiError, fetchRetry, queryBatch } from './http';
 import { normalizeSet, setSlug, type SpotSet } from '../lib/model';
-import { decodeSetPage, encodeSetPage } from '../lib/wikipage';
+import { countMarks, decodeSetPage, encodeSetPage } from '../lib/wikipage';
 
 export interface RemoteRevision {
   pageTitle: string;
@@ -153,7 +153,7 @@ export async function saveRemoteSet(set: SpotSet, opts: SaveOptions): Promise<Re
     toolName: config.toolName,
     linkable: opts.linkable,
   });
-  const marks = set.spots.reduce((n, s) => n + Object.keys(s.marks).length, 0);
+  const marks = countMarks(set);
   const comment = `${opts.baseRevid ? 'Update' : 'Save'} set “${set.title.slice(0, 120)}”: ${set.files.length} files, ${set.spots.length} spots, ${marks} marks (${config.toolName})`;
   const body: Record<string, unknown> = { source, comment };
   if (opts.baseRevid) body.latest = { id: opts.baseRevid };

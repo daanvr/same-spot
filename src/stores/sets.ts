@@ -347,12 +347,18 @@ export function renameSet(title: string) {
   commit((s) => { s.title = clean; }, 'rename');
 }
 
-export function setDescription(text: string) {
+/** Title and description together, as one undo step. */
+export function setDetails(title: string, description: string) {
+  const set = store.set;
+  if (!set) return;
+  const cleanTitle = title.trim().slice(0, 200) || set.title;
+  const cleanDescription = description.trim().slice(0, 2000);
+  if (cleanTitle === set.title && cleanDescription === (set.description ?? '')) return;
   commit((s) => {
-    const clean = text.trim().slice(0, 2000);
-    if (clean) s.description = clean;
+    s.title = cleanTitle;
+    if (cleanDescription) s.description = cleanDescription;
     else delete s.description;
-  }, 'describe');
+  });
 }
 
 // ---- Files ----------------------------------------------------------------------------
@@ -434,16 +440,23 @@ export function acceptFileVersion(mid: string, now: FileRef) {
 export const getSpot = (id: string | null | undefined): Spot | undefined =>
   id ? store.set?.spots.find((s) => s.id === id) : undefined;
 
+/** The name a new spot gets ("Spot 3"). The app replaces this with one in the interface language. */
+let spotName = (n: number) => `Spot ${n}`;
+export function setSpotNamer(namer: (n: number) => string) {
+  spotName = namer;
+}
+
+function freeSpotName(set: SpotSet): string {
+  const used = new Set(set.spots.map((s) => s.label));
+  let n = set.spots.length + 1;
+  while (used.has(spotName(n))) n++;
+  return spotName(n);
+}
+
 export function addSpot(init: Partial<Pick<Spot, 'label' | 'item' | 'geo' | 'note'>> = {}): Spot | null {
   const set = store.set;
   if (!set) return null;
-  const used = new Set(set.spots.map((s) => s.label));
-  let n = set.spots.length + 1;
-  let label = init.label?.trim();
-  if (!label) {
-    while (used.has(`Spot ${n}`)) n++;
-    label = `Spot ${n}`;
-  }
+  const label = init.label?.trim() || freeSpotName(set);
   const spot: Spot = { id: newId(8), label, color: nextColor(set.spots), marks: {} };
   if (init.item) spot.item = { ...init.item };
   if (init.geo) spot.geo = { ...init.geo };
@@ -456,12 +469,9 @@ export function addSpot(init: Partial<Pick<Spot, 'label' | 'item' | 'geo' | 'not
 export function addSpotAt(mid: string, mark: { x: number; y: number; r: number }): Spot | null {
   const set = store.set;
   if (!set) return null;
-  const used = new Set(set.spots.map((s) => s.label));
-  let n = set.spots.length + 1;
-  while (used.has(`Spot ${n}`)) n++;
   const spot: Spot = {
     id: newId(8),
-    label: `Spot ${n}`,
+    label: freeSpotName(set),
     color: nextColor(set.spots),
     marks: { [mid]: { x: round6(clamp(mark.x, 0, 1)), y: round6(clamp(mark.y, 0, 1)), r: round6(clamp(mark.r, 0, 2)) } },
   };
@@ -477,7 +487,7 @@ export function updateSpot(id: string, patch: Partial<Omit<Spot, 'id' | 'marks'>
       if (v === undefined || v === null || v === '') delete (spot as any)[k];
       else (spot as any)[k] = v;
     }
-    if (!spot.label) spot.label = 'Spot';
+    if (!spot.label) spot.label = spotName(s.spots.indexOf(spot) + 1);
   }, mergeKey ? `${mergeKey}:${id}` : undefined);
 }
 

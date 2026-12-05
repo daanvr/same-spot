@@ -77,7 +77,7 @@ export const ui = reactive({
   /** Spot whose name field should take focus (after creating it). */
   renameSpotId: null as string | null,
   /** Dialogs. */
-  dialog: null as null | 'export' | 'shortcuts' | 'save' | 'openRemote' | 'about',
+  dialog: null as null | 'export' | 'shortcuts' | 'save' | 'openRemote' | 'about' | 'details',
 });
 
 export function setActiveSpot(id: string | null) {

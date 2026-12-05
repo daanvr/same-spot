@@ -295,8 +295,9 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 760px) {
   .mark, .mark--nomap { display: flex; flex-direction: column; overflow-y: auto; }
-  .mark__main { min-height: 70vh; order: 1; }
-  .mark__spots { order: 2; border-inline-end: 0; border-top: 1px solid var(--border-color-subtle); max-height: none; }
+  /* Stacked: each part keeps its own height and the page scrolls. */
+  .mark__main { flex: none; height: 70vh; order: 1; }
+  .mark__spots { flex: none; order: 2; border-inline-end: 0; border-top: 1px solid var(--border-color-subtle); }
   .mark__map { order: 3; height: 340px; flex: none; }
   .mark__context-label { display: none; }
 }

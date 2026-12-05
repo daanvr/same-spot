@@ -64,7 +64,7 @@ async function save() {
 }
 
 const moreItems = computed<MenuButtonItemData[]>(() => {
-  const items: MenuButtonItemData[] = [];
+  const items: MenuButtonItemData[] = [{ value: 'details', label: t('menu-details') }];
   if (linked.value) {
     items.push({ value: 'view', label: t('menu-view-on-commons') });
     items.push({ value: 'share', label: t('menu-copy-link') });
@@ -78,7 +78,8 @@ const moreSelection = ref<string | null>(null);
 async function onMore(value: unknown) {
   moreSelection.value = null;
   if (!set.value) return;
-  if (value === 'view' && store.remote) window.open(wikiUrl(store.remote.pageTitle), '_blank', 'noopener');
+  if (value === 'details') ui.dialog = 'details';
+  else if (value === 'view' && store.remote) window.open(wikiUrl(store.remote.pageTitle), '_blank', 'noopener');
   else if (value === 'share' && store.remote) {
     const ok = await copyText(openUrlFor(store.remote.pageTitle));
     if (ok) toast.success(t('link-copied'));
@@ -292,11 +293,12 @@ function onSettings(value: unknown) {
 .hdr__logo-dot { fill: #d73333; }
 .hdr__name { font-size: 1.125rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
 
-.hdr__set { min-width: 0; display: flex; align-items: center; margin-inline-start: 4px; padding-inline-start: 12px; border-inline-start: 1px solid var(--border-color-subtle); }
+.hdr__set { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; margin-inline-start: 4px; padding-inline-start: 12px; border-inline-start: 1px solid var(--border-color-subtle); }
 .hdr__title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   max-width: 28vw;
   padding: 4px 6px;
   border: 1px solid transparent;
@@ -352,8 +354,27 @@ function onSettings(value: unknown) {
 
 .hdr__spacer { flex: 1 1 auto; }
 .hdr__undo { display: flex; }
-.hdr__status { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8125rem; color: var(--color-subtle); white-space: nowrap; }
-.hdr__status :deep(.cdx-icon) { color: var(--color-success); }
+/*
+ * Gives way before the title does. When the line is full the words wrap to a
+ * second line that is cut off, so only the tick stays; its tooltip says the same.
+ */
+.hdr__status {
+  flex: 0 1000 auto;
+  min-width: 20px;
+  height: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 4px;
+  font-size: 0.8125rem;
+  line-height: 20px;
+  color: var(--color-subtle);
+  white-space: nowrap;
+}
+.hdr__status :deep(.cdx-icon) { flex: none; height: 20px; color: var(--color-success); }
 .hdr__status--warn, .hdr__status--warn :deep(.cdx-icon) { color: var(--color-warning); }
 .hdr__save { display: flex; gap: 2px; }
 .hdr__username { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

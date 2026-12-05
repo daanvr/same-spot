@@ -13,7 +13,7 @@ import { refreshFiles, toFileRef } from './api/commons';
 import { isUserPageTitle, loadRemoteSet, wikiUrl } from './api/wikistore';
 import { ApiError } from './api/http';
 import { config } from './config';
-import { InvalidSetError, normalizeSet, type FileRef } from './lib/model';
+import { contentKey, InvalidSetError, normalizeSet, type FileRef } from './lib/model';
 import {
   adoptSet, hasUnsavedRemoteChanges, markSynced, openSet, redo, refreshFileDetails, store, undo, viewRemote,
 } from './stores/sets';
@@ -32,7 +32,7 @@ const whenAuthReady = () => new Promise<void>((resolve) => {
 });
 
 const describeError = (err: unknown): string => {
-  if (err instanceof InvalidSetError) return t(err.message === 'newer-schema' ? 'error-newer-schema' : 'error-not-a-set');
+  if (err instanceof InvalidSetError) return err.message === 'newer-schema' ? t('error-newer-schema') : t('error-not-a-set');
   if (err instanceof ApiError) {
     if (err.code === 'missing') return t('error-page-missing');
     if (err.code === 'notaset') return t('error-not-a-set');
@@ -59,9 +59,13 @@ async function openRemote(page: string) {
       const local = store.index.find((m) => m.id === remote.set.id);
       if (local && openSet(local.id)) {
         const link = store.remote;
-        if (link?.pageTitle === remote.pageTitle && link.revid === remote.revid) {
+        const samePage = link?.pageTitle === remote.pageTitle;
+        if (samePage && link!.revid === remote.revid) {
           /* already in sync with this revision */
-        } else if (link?.pageTitle === remote.pageTitle && !hasUnsavedRemoteChanges.value) {
+        } else if ((samePage || !link) && contentKey(store.set!) === contentKey(remote.set)) {
+          // The same content on both sides: nothing to choose, only the link to remember.
+          markSynced(remote.pageTitle, remote.revid, owner, remote.timestamp);
+        } else if (samePage && !hasUnsavedRemoteChanges.value) {
           adoptSet(remote.set);
           markSynced(remote.pageTitle, remote.revid, owner, remote.timestamp);
         } else {
@@ -186,6 +190,7 @@ watch(() => [route.name, store.set?.title] as const, ([name, title]) => {
       <a class="app__viewing-link" :href="wikiUrl(viewing.pageTitle)" target="_blank" rel="noopener">
         {{ t('viewing-page') }} <cdx-icon :icon="cdxIconLinkExternal" size="x-small" />
       </a>
+      <p v-if="store.set.description" class="app__viewing-about" :title="store.set.description">{{ store.set.description }}</p>
     </div>
 
     <HomeView v-if="route.name === 'home'" />
@@ -219,6 +224,17 @@ watch(() => [route.name, store.set?.title] as const, ([name, title]) => {
   border-bottom: 1px solid var(--border-color-notice);
 }
 .app__viewing :deep(.cdx-message) { flex: 1 1 320px; }
+.app__viewing-about {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--color-subtle);
+  font-size: 0.875rem;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
 .app__viewing-link { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; text-decoration: none; }
 .app__viewing-link:hover { text-decoration: underline; }
 </style>

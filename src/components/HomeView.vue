@@ -76,14 +76,19 @@ async function onImport(e: Event) {
   try {
     const set = await readSetFile(file);
     const existing = peekSet(set.id);
-    // The same set is already here with other content: keep both rather than overwrite silently.
-    const clash = !!existing && contentKey(existing) !== contentKey(set);
-    const adopted = adoptSet(set, clash ? { asCopy: true, title: t('home-imported-copy', set.title) } : {});
-    toast.success(t('home-imported', adopted.title));
-    go(setPath(adopted.id, adopted.files.length ? 'mark' : 'collect'));
+    let opened = existing;
+    if (!existing) {
+      opened = adoptSet(set);
+    } else if (contentKey(existing) !== contentKey(set)) {
+      // The same set is already here with other content: keep both rather than overwrite silently.
+      opened = adoptSet(set, { asCopy: true, title: t('home-imported-copy', set.title) });
+    }
+    // (Already here and unchanged: nothing to take in, and its link to Commons stays.)
+    toast.success(t('home-imported', opened!.title));
+    go(setPath(opened!.id, opened!.files.length ? 'mark' : 'collect'));
   } catch (err) {
     const code = (err as Error).message;
-    if (err instanceof InvalidSetError) toast.error(t(code === 'newer-schema' ? 'error-newer-schema' : 'import-not-a-set'));
+    if (err instanceof InvalidSetError) toast.error(code === 'newer-schema' ? t('error-newer-schema') : t('import-not-a-set'));
     else if (code === 'too-large') toast.error(t('import-too-large'));
     else toast.error(t('import-not-a-set'));
   }

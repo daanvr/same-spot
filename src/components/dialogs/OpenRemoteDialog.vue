@@ -51,6 +51,9 @@ watch(open, (isOpen) => {
   if (auth.username) void load(mine, auth.username);
 });
 
+/** The part of the page title that tells two sets with the same name apart. */
+const pageName = (pageTitle: string) => `…/${pageTitle.split('/').slice(2).join('/') || pageTitle}`;
+
 function openPage(pageTitle: string) {
   ui.dialog = null;
   go(openPath(pageTitle));
@@ -111,6 +114,7 @@ function submit() {
           <button type="button" class="or__set" @click="openPage(s.pageTitle)">
             <span class="or__set-title">{{ s.setTitle }}</span>
             <span class="or__set-meta">{{ t('home-set-counts', s.files, s.spots) }} · {{ t('open-remote-saved', fmtAgo(s.timestamp)) }}</span>
+            <span class="or__set-page">{{ pageName(s.pageTitle) }}</span>
           </button>
         </li>
       </ul>
@@ -140,6 +144,7 @@ function submit() {
             <button type="button" class="or__set" @click="openPage(s.pageTitle)">
               <span class="or__set-title">{{ s.setTitle }}</span>
               <span class="or__set-meta">{{ t('home-set-counts', s.files, s.spots) }} · {{ t('open-remote-saved', fmtAgo(s.timestamp)) }}</span>
+              <span class="or__set-page">{{ pageName(s.pageTitle) }}</span>
             </button>
           </li>
         </ul>
@@ -174,4 +179,5 @@ function submit() {
 .or__set:focus-visible { outline: 2px solid var(--color-progressive); outline-offset: 1px; }
 .or__set-title { font-weight: 700; }
 .or__set-meta { color: var(--color-subtle); font-size: 0.8125rem; }
+.or__set-page { color: var(--color-subtle); font-size: 0.75rem; overflow-wrap: anywhere; }
 </style>

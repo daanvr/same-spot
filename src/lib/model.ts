@@ -380,12 +380,27 @@ function hash53(text: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
+/** The same value with object keys in a fixed order, so that equal content serialises equally. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) {
+      const v = (value as Record<string, unknown>)[key];
+      if (v !== undefined) out[key] = canonical(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 /**
  * Short fingerprint of a set's content, for "has this changed?" comparisons.
- * The modification time is left out: only what was marked counts.
+ * The modification time is left out (only what was marked counts), and so is
+ * the order in which fields happen to have been added.
  */
 export function contentKey(set: SpotSet): string {
   const { modified: _modified, ...rest } = set;
-  const json = JSON.stringify(rest);
+  const json = JSON.stringify(canonical(rest));
   return `${json.length.toString(36)}-${hash53(json)}`;
 }

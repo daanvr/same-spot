@@ -4,6 +4,7 @@ import ExportDialog from './dialogs/ExportDialog.vue';
 import OpenRemoteDialog from './dialogs/OpenRemoteDialog.vue';
 import ConflictDialog from './dialogs/ConflictDialog.vue';
 import InfoDialogs from './dialogs/InfoDialogs.vue';
+import SetDetailsDialog from './dialogs/SetDetailsDialog.vue';
 </script>
 
 <template>
@@ -11,4 +12,5 @@ import InfoDialogs from './dialogs/InfoDialogs.vue';
   <OpenRemoteDialog />
   <ConflictDialog />
   <InfoDialogs />
+  <SetDetailsDialog />
 </template>
