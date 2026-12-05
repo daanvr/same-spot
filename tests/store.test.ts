@@ -337,3 +337,110 @@ describe('the link to a page on Commons', () => {
     expect(tab.store.index.map((m) => m.title).sort()).toEqual(['Copy of Tall tower', 'Tall tower']);
   });
 });
+
+describe('a shared set with the same id as one stored here', () => {
+  const shared = { pageTitle: 'User:Other/Same Spot/tower', owner: 'Other', revid: 7, timestamp: '2026-01-01T00:00:00Z' };
+
+  it('gives your own copy back, editable, after you looked at the shared one', async () => {
+    const tab = await openTab();
+    const mine = tab.createAndOpen('Tower');
+    tab.addSpot({ label: 'Mine' });
+    tab.flush();
+
+    tab.viewRemote({ ...createSet('Tower, as someone else saved it'), id: mine.id }, shared);
+    expect(tab.store.set!.title).toBe('Tower, as someone else saved it');
+    // The overview still downloads and compares the stored one.
+    expect(tab.peekSet(mine.id)!.title).toBe('Tower');
+
+    expect(tab.openSet(mine.id)).toBe(true);
+    expect(tab.store.viewing).toBeNull();
+    expect(tab.store.set!.title).toBe('Tower');
+    tab.addSpot({ label: 'Still editable' });
+    expect(labels(tab)).toEqual(['Mine', 'Still editable']);
+    tab.flush();
+    expect(stored(mine.id).set.spots).toHaveLength(2);
+  });
+
+  it('leaves the shared set on screen when your own copy is deleted', async () => {
+    const tab = await openTab();
+    const mine = tab.createAndOpen('Tower');
+    tab.viewRemote({ ...createSet('Theirs'), id: mine.id }, shared);
+    tab.deleteSet(mine.id);
+    expect(storage.getItem(setKey(mine.id))).toBeNull();
+    expect(tab.store.set!.title).toBe('Theirs');
+    expect(tab.store.viewing).toEqual(shared);
+  });
+});
+
+describe('the question which version to keep', () => {
+  const question = { pageTitle: 'User:Example/Same Spot/a', revid: 12, timestamp: '2026-01-01T00:00:00Z' };
+
+  async function openTabWithSync() {
+    const tab = await openTab();
+    const { sync } = await import('../src/stores/sync');
+    const a = tab.createAndOpen('A').id;
+    const b = tab.createAndOpen('B').id;
+    tab.openSet(a);
+    return { tab, sync, a, b };
+  }
+
+  it('stays while the set it is about is open, also when that set takes other content', async () => {
+    const { tab, sync, a } = await openTabWithSync();
+    sync.conflict = question;
+    tab.addSpot();
+    tab.adoptSet({ ...tab.store.set!, title: 'A, as saved on Commons' });
+    expect(tab.store.set!.id).toBe(a);
+    expect(sync.conflict).toEqual(question);
+  });
+
+  it('goes when another set is opened, so that the answer cannot land there', async () => {
+    const { tab, sync, b } = await openTabWithSync();
+    sync.conflict = question;
+    sync.error = 'Saving failed';
+    tab.openSet(b);
+    expect(sync.conflict).toBeNull();
+    expect(sync.error).toBe('');
+  });
+
+  it('goes when the set is closed, deleted or replaced by a shared one', async () => {
+    const { tab, sync, a } = await openTabWithSync();
+    sync.conflict = question;
+    tab.closeSet();
+    expect(sync.conflict).toBeNull();
+
+    tab.openSet(a);
+    sync.conflict = question;
+    tab.viewRemote({ ...createSet('Theirs'), id: a }, { pageTitle: 'User:Other/Same Spot/a', owner: 'Other', revid: 3, timestamp: '2026-01-01T00:00:00Z' });
+    expect(sync.conflict).toBeNull();
+
+    tab.openSet(a);
+    sync.conflict = question;
+    tab.deleteSet(a);
+    expect(sync.conflict).toBeNull();
+  });
+
+  it('can be asked right after a set was opened', async () => {
+    const { tab, sync, b } = await openTabWithSync();
+    tab.openSet(b);
+    sync.conflict = question; // as when a page is opened whose content differs from the local copy
+    await Promise.resolve();
+    vi.advanceTimersByTime(300);
+    expect(sync.conflict).toEqual(question);
+  });
+
+  it('is never answered for a set that is only being viewed', async () => {
+    const { tab, sync } = await openTabWithSync();
+    const { saveToCommons, takeRemoteVersion } = await import('../src/stores/sync');
+    const { auth } = await import('../src/api/auth');
+    const request = vi.fn(() => Promise.reject(new Error('no network in tests')));
+    vi.stubGlobal('fetch', request);
+    auth.username = 'Example';
+
+    tab.viewRemote(createSet('Theirs'), { pageTitle: 'User:Other/Same Spot/theirs', owner: 'Other', revid: 3, timestamp: '2026-01-01T00:00:00Z' });
+    sync.conflict = question; // cannot happen through the interface; the store refuses all the same
+    expect(await saveToCommons(true)).toBe('error');
+    expect(await takeRemoteVersion()).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    expect(tab.store.set!.title).toBe('Theirs');
+  });
+});

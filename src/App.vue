@@ -108,6 +108,7 @@ async function openExample() {
 watch(() => [route.name, route.setId, route.page] as const, ([name, setId, page]) => {
   loadError.value = '';
   ui.focusMid = null;
+  ui.dialog = null; // a dialog belongs to the page it was opened on
   if (name === 'collect' || name === 'mark') {
     if (store.set?.id !== setId || store.viewing) {
       setActiveSpot(null);

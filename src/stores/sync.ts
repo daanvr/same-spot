@@ -6,7 +6,7 @@
  * moved on since (saved from another device, edited by hand), the user is
  * asked which version to keep rather than merging blindly.
  */
-import { reactive } from 'vue';
+import { reactive, watch } from 'vue';
 import { auth, canAddLinks, getToken } from '../api/auth';
 import { api } from '../api/http';
 import { config } from '../config';
@@ -26,6 +26,14 @@ export const sync = reactive({
   /** The page on Commons is newer than (or unknown to) this local copy. */
   conflict: null as RemoteState | null,
 });
+
+// A conflict is a question about one set. Back and Forward still work while the question is on
+// screen; when another set takes this one's place, the question goes, so that its answer can
+// never land on the wrong set. Synchronous: a conflict found while opening a set comes after it.
+watch(() => `${store.set?.id}|${store.viewing ? 'viewing' : 'own'}`, () => {
+  sync.conflict = null;
+  sync.error = '';
+}, { flush: 'sync' });
 
 export type SaveResult = 'saved' | 'conflict' | 'error' | 'signin';
 
@@ -57,7 +65,7 @@ export function targetPage(): string | null {
  */
 export async function saveToCommons(overwrite = false): Promise<SaveResult> {
   const set = store.set;
-  if (!set || sync.busy) return 'error';
+  if (!set || store.viewing || sync.busy) return 'error';
   const token = await getToken();
   const username = auth.username;
   // Resolving a conflict keeps working on the page the conflict is about.
@@ -102,7 +110,7 @@ export async function saveToCommons(overwrite = false): Promise<SaveResult> {
 /** Resolve a conflict by taking the version on Commons instead of the local one. */
 export async function takeRemoteVersion(): Promise<boolean> {
   const pageTitle = sync.conflict?.pageTitle || targetPage();
-  if (!pageTitle || !auth.username) return false;
+  if (!pageTitle || !auth.username || store.viewing) return false;
   sync.busy = true;
   sync.error = '';
   try {

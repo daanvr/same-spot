@@ -208,7 +208,8 @@ function resetHistory() {
 // ---- Opening, creating, removing sets -------------------------------------------------
 
 export function openSet(id: string): boolean {
-  if (store.set?.id === id) return true;
+  // A shared set that is only being viewed may carry the same id as one stored here.
+  if (store.set?.id === id && !store.viewing) return true;
   flush();
   const stored = readStored(id);
   if (!stored) return false;
@@ -274,7 +275,7 @@ export function adoptSet(input: SpotSet, opts: { remote?: RemoteLink | null; asC
 }
 
 export function deleteSet(id: string) {
-  if (store.set?.id === id) {
+  if (store.set?.id === id && !store.viewing) {
     clearTimeout(saveTimer);
     saveTimer = undefined;
     dirty = false;
@@ -298,7 +299,8 @@ export function duplicateSet(id: string, title: string): string | null {
 }
 
 /** A stored set, without opening it (for export from the overview). */
-export const peekSet = (id: string): SpotSet | null => (store.set?.id === id ? store.set : readStored(id)?.set ?? null);
+export const peekSet = (id: string): SpotSet | null =>
+  (store.set?.id === id && !store.viewing ? store.set : readStored(id)?.set ?? null);
 
 // ---- Changes, with undo ---------------------------------------------------------------
 
