@@ -22,6 +22,7 @@
  * successful sign-in hands out: everything after signing in then talks to the
  * real Wikimedia Commons, exactly as the normal development server does.
  * Without one, a made-up token is handed out, which Commons will not accept.
+ * (The browser test, e2e/signin.mjs, asks for made-up tokens always.)
  *
  * Because it can hand out that token, it only answers when it is asked for by
  * this computer's own address (localhost, 127.0.0.1, [::1]): a page elsewhere
@@ -220,8 +221,8 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams | null> {
  * where oauth_config.local.json may be; `say` gets a line for each thing that
  * happens (never a code or a token).
  */
-export function standInMiddleware(root: string, say: (line: string) => void = () => {}) {
-  const server = new StandInAuthorizationServer(() => readLocalToken(root));
+export function standInMiddleware(root: string, say: (line: string) => void = () => {}, { madeUpTokens = false } = {}) {
+  const server = new StandInAuthorizationServer(() => (madeUpTokens ? null : readLocalToken(root)));
   let said = 0;
   const report = () => { while (said < server.events.length) say(server.events[said++]); };
 
@@ -298,14 +299,14 @@ export function standInMiddleware(root: string, say: (line: string) => void = ()
   };
 }
 
-/** Adds the stand-in to the development server. */
-export function oauthStandIn(): Plugin {
+/** Adds the stand-in to the development server. `madeUpTokens`: never hand out the developer's own token. */
+export function oauthStandIn(options: { madeUpTokens?: boolean } = {}): Plugin {
   return {
     name: 'same-spot-oauth-stand-in',
     apply: 'serve',
     configureServer(server) {
       const say = (line: string) => server.config.logger.info(`[stand-in] ${line}`, { timestamp: true });
-      server.middlewares.use(standInMiddleware(server.config.root, say));
+      server.middlewares.use(standInMiddleware(server.config.root, say, options));
       say('Signing in goes through the stand-in for Meta-Wiki on this computer, not through Wikimedia.');
     },
   };

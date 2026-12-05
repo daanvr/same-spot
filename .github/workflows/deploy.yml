@@ -25,6 +25,8 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      # Logging in, in a real browser, against the stand-in for Meta-Wiki.
+      - run: npm run test:e2e
       - run: npm run build
       # Release guard: no access token may ever reach the published site.
       - run: npm run check:secrets

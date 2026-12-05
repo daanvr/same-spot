@@ -132,11 +132,31 @@ version to keep instead of overwriting. Reading a saved set needs no account.
 Sign-in uses OAuth 2.0 (authorization code with PKCE) against Meta-Wiki, entirely in the
 browser: there is no client secret and no backend.
 
+*Log in* opens Wikimedia's own page in a small window; you never type a password into the
+tool. When the browser blocks that window, the whole page goes to Wikimedia instead and
+comes back to where you were. The tool keeps the session in this browser until you log out,
+renews it in the background, and follows other tabs: log out in one and all are logged out.
+If logging in does not work, the tool says why (cancelled, could not be verified, not
+accepted, or what the server answered).
+
 > **Status:** the OAuth client for the public site has not been registered yet, so on
 > <https://daanvr.github.io/same-spot/> *Save to Commons* and *Log in* explain that this is
-> not available yet. Everything else works, including opening sets other people saved. The
-> requests the sign-in needs were checked from that origin (Meta's token endpoint and the
-> Commons APIs answer cross-origin), so registering the client is the only step left.
+> not available yet. Everything else works, including opening sets other people saved.
+> Registering the client is the only step left; until then the flow below has not run
+> against Meta-Wiki itself.
+
+What has and has not been tested:
+
+- **Saving and opening pages on Commons** with an OAuth 2.0 access token was done for real,
+  from the development build with an owner-only token.
+- **The sign-in flow** (the window, the callback page, PKCE, the token exchange, renewal,
+  logging out, popups blocked) is tested against a stand-in for Meta-Wiki: in unit tests,
+  and in a real browser by `npm run test:e2e`. The requests are the ones [MediaWiki
+  documents](https://www.mediawiki.org/wiki/OAuth/For_Developers#OAuth_2.0) for a
+  non-confidential client, the same that Wikimedia's own browser example
+  ([apiclient-wiki](https://github.com/wikimedia/apiclient-wiki)) sends.
+- **Not tested:** the round trip with Meta-Wiki and a registered client. Try *Log in* once
+  after registering.
 
 To switch it on:
 
@@ -161,7 +181,9 @@ Requires Node 22 or newer.
 ```bash
 npm install
 npm run dev          # http://localhost:5183
+npm run dev:standin  # the same, with a stand-in for Wikimedia's sign-in (see below)
 npm test             # unit tests (vitest)
+npm run test:e2e     # logging in, in headless Chrome, against the stand-in
 npm run build        # type-check and build into dist/
 npm run preview      # serve the build on http://localhost:5184
 npm run check:secrets
@@ -182,6 +204,28 @@ variable and not in `public/`, so neither the token nor the code path can end up
 production bundle. `npm run check:secrets` fails if anything token-shaped is found in `dist/`
 or in a tracked file; CI runs it before every deploy.
 
+### Trying the sign-in flow without a registered client
+
+`npm run dev:standin` runs the development server with a stand-in for Meta-Wiki's
+authorization server ([`dev/oauth-standin.ts`](dev/oauth-standin.ts)). *Log in* then goes
+through the whole flow on your own computer: a page that says it is not Wikimedia asks
+*Allow* or *Cancel*, and the tool trades the code for tokens with PKCE, exactly as it will
+with Meta-Wiki. The terminal shows what the stand-in saw.
+
+- With an `accessToken` in `oauth_config.local.json`, *Allow* hands that token to the tool,
+  so after logging in it talks to the real Wikimedia Commons under your name: **saving is a
+  real, public edit**. Log out when you are done; that removes the token from the browser.
+- Without one, the tool gets a made-up token. Commons does not accept it, so logging in
+  ends with "did not accept the login"; everything up to that point is the real flow.
+
+The stand-in exists in the development server only, answers only when asked for by
+`localhost`, `127.0.0.1` or `[::1]`, and never writes a code or a token to its log.
+
+`npm run test:e2e` drives headless Chrome through that flow (the sign-in window, Cancel,
+Allow, renewal, a second tab, popups blocked, logging out) with made-up tokens and with
+"who am I" answered locally: nothing leaves the computer and no account is involved. It
+needs Chrome, Chromium or Edge (`CHROME_PATH` to point at one).
+
 ### Layout
 
 ```
@@ -192,7 +236,9 @@ src/
   components/   collect/ (step 1), mark/ (step 2: photos, spots, map), dialogs/
   i18n/         en.json, nl.json, qqq.json (message documentation)
 public/         callback.html (OAuth redirect target), the bundled example set
+dev/            the stand-in for Wikimedia's sign-in (development server only)
 tests/          vitest
+e2e/            the sign-in flow in a real browser
 scripts/        check-no-secrets.mjs, i18n-keys.mjs
 ```
 
@@ -207,12 +253,17 @@ not exist.
 
 ### Deployment
 
-Every push to `main` runs the tests, builds, runs the secrets check and publishes `dist/` to
-GitHub Pages ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)).
+Every push to `main` runs the unit tests and the browser test, builds, runs the secrets
+check and publishes `dist/` to GitHub Pages
+([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)).
 
 ## Security and privacy
 
 - **No access token in the published site.** See *Signing in locally* above.
+- **Signing in:** the code Wikimedia sends back is only traded in by the browser that asked
+  for it (PKCE and a `state` check), it is taken out of the address bar at once, and the
+  callback page hands it to this site only. A session ends when you log out; nothing of a
+  sign-in attempt is kept once it is over.
 - **Content-Security-Policy** on the built page: scripts only from the site itself; requests
   only to Commons, Wikidata and Meta-Wiki; images only from Wikimedia's media hosts and the
   two map tile services.

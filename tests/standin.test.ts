@@ -194,11 +194,11 @@ afterEach(async () => {
 });
 
 /** Start the stand-in on this computer, in a project folder with or without a local settings file. */
-async function startStandIn(localFile?: Record<string, string>) {
+async function startStandIn(localFile?: Record<string, string>, options: { madeUpTokens?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'same-spot-standin-'));
   if (localFile) writeFileSync(join(root, 'oauth_config.local.json'), JSON.stringify(localFile));
   const said: string[] = [];
-  const handle = standInMiddleware(root, (line) => said.push(line));
+  const handle = standInMiddleware(root, (line) => said.push(line), options);
   const server = createServer((req, res) => {
     handle(req, res, () => { res.statusCode = 404; res.end('for the development server'); });
   });
@@ -283,6 +283,17 @@ describe('the stand-in on the development server', () => {
     const other = await (await realFetch(`${without.authorize}?${asking({ redirect_uri: `${without.origin}/callback.html` })}`)).text();
     expect(other).toContain('a made-up one');
     expect(other).not.toContain('real, public edit');
+  });
+
+  it('hands out made-up tokens only when asked to, whatever the local file holds', async () => {
+    const standIn = await startStandIn({ accessToken: LOCAL_TOKEN }, { madeUpTokens: true });
+    const callback = `${standIn.origin}/callback.html`;
+    const asked = `${standIn.authorize}?${asking({ redirect_uri: callback })}`;
+    expect(await (await realFetch(asked)).text()).toContain('a made-up one');
+    const code = new URL(await press('allow', asked)).searchParams.get('code')!;
+    const tokens = await (await realFetch(standIn.token, { method: 'POST', body: trading(code, { redirect_uri: callback }) })).text();
+    expect(JSON.parse(tokens).access_token).toBe('standin-access-1');
+    expect(tokens).not.toContain(LOCAL_TOKEN);
   });
 
   it('explains what is wrong with a request instead of asking', async () => {

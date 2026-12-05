@@ -40,10 +40,11 @@ function contentSecurityPolicy(): Plugin {
 // under /<repo>/) — routing is hash-based, so no server rewrites are needed.
 //
 // `vite --mode standin` (npm run dev:standin) adds a stand-in for Wikimedia's
-// sign-in to the development server; see dev/oauth-standin.ts.
+// sign-in to the development server; see dev/oauth-standin.ts. The browser
+// test (npm run test:e2e) makes it hand out made-up tokens only.
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [vue(), contentSecurityPolicy(), ...(mode === 'standin' ? [oauthStandIn()] : [])],
+  plugins: [vue(), contentSecurityPolicy(), ...(mode === 'standin' ? [oauthStandIn({ madeUpTokens: process.env.SAME_SPOT_STANDIN_TOKENS === 'made-up' })] : [])],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { port: 5183, strictPort: true, host: '127.0.0.1' },
   preview: { port: 5184, strictPort: true, host: '127.0.0.1' },
