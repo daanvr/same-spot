@@ -246,14 +246,23 @@ function onSettings(value: unknown) {
       v-model:selected="accountSelection"
       class="hdr__account"
       :menu-items="accountItems"
-      :aria-label="t('account-menu')"
+      :aria-label="t('account-menu-user', auth.username ?? '')"
+      :title="auth.username ?? undefined"
       @update:selected="onAccount"
     >
       <cdx-icon :icon="cdxIconUserAvatar" />
       <span class="hdr__username">{{ auth.username }}</span>
       <span v-if="auth.devToken" class="hdr__dev" :title="t('account-dev-help')">dev</span>
     </cdx-menu-button>
-    <cdx-button v-else-if="auth.ready" weight="quiet" :disabled="auth.busy" @click="signIn">
+    <!-- The words go away on a narrow screen: the button keeps its name and gets a tooltip. -->
+    <cdx-button
+      v-else-if="auth.ready"
+      v-tooltip="t('account-login')"
+      weight="quiet"
+      :aria-label="t('account-login')"
+      :disabled="auth.busy"
+      @click="signIn"
+    >
       <cdx-icon :icon="cdxIconLogIn" /> <span class="hdr__username">{{ t('account-login') }}</span>
     </cdx-button>
 

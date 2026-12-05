@@ -57,7 +57,7 @@
 	"menu-export": "Exporteren…",
 	"menu-unlink": "Loskoppelen van de pagina op Commons",
 	"unlink-done": "Losgekoppeld. De pagina op Commons is ongemoeid gelaten.",
-	"account-menu": "Account",
+	"account-menu-user": "Account: $1",
 	"account-login": "Aanmelden",
 	"account-logout": "Afmelden",
 	"account-my-sets": "Mijn sets op Commons",

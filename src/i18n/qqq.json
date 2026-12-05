@@ -57,7 +57,7 @@
 	"menu-export": "Menu item that opens the export dialog.",
 	"menu-unlink": "Menu item that makes the tool forget which page on Commons the set was saved to. The page itself is not changed.",
 	"unlink-done": "Confirmation after {{msg-same-spot|menu-unlink}}.",
-	"account-menu": "Accessible name of the account menu in the header.\n{{Identical|Account}}",
+	"account-menu-user": "Accessible name and tooltip of the account menu button in the header, which shows only an icon on a narrow screen.\n* $1 is the name of the logged-in user.",
 	"account-login": "Button that starts logging in with a Wikimedia account.\n{{Identical|Log in}}",
 	"account-logout": "Menu item that logs the user out.\n{{Identical|Log out}}",
 	"account-my-sets": "Menu item that lists the sets the user saved to Commons.",

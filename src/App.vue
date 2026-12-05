@@ -33,7 +33,7 @@ const whenAuthReady = () => new Promise<void>((resolve) => {
 });
 
 // Back from a full-page sign-in (the popup was blocked): say how it went.
-void whenAuthReady().then(() => { if (auth.returned) reportSignIn(toast, !!auth.username); });
+void whenAuthReady().then(() => { if (auth.returned) reportSignIn(toast, !!auth.username && !auth.error); });
 
 const describeError = (err: unknown): string => {
   if (err instanceof InvalidSetError) return err.message === 'newer-schema' ? t('error-newer-schema') : t('error-not-a-set');

@@ -57,7 +57,7 @@
 	"menu-export": "Export…",
 	"menu-unlink": "Disconnect from Commons page",
 	"unlink-done": "Disconnected. The page on Commons was left as it is.",
-	"account-menu": "Account",
+	"account-menu-user": "Account: $1",
 	"account-login": "Log in",
 	"account-logout": "Log out",
 	"account-my-sets": "My sets on Commons",

@@ -50,6 +50,18 @@ export const auth = reactive({
 });
 
 const POPUP_NAME = 'same-spot-oauth';
+/** How long the authorization server and Commons get to answer while signing in. */
+const ANSWER_WITHIN = 30_000;
+
+/** One press of "Log in", until it is clear how it ended. */
+interface Attempt {
+  promise: Promise<boolean>;
+  resolve: (ok: boolean) => void;
+  popup: Window | null;
+  timer: number | undefined;
+  /** The sign-in window has handed over its answer: that it closes now means nothing. */
+  answered: boolean;
+}
 
 let overrideToken: string | null = null;
 let clientId: string = config.oauthClientId;
@@ -57,7 +69,7 @@ let authorizeUrl: string = config.oauthAuthorize;
 let tokenUrl: string = config.oauthToken;
 let session: Session | null = null;
 let refreshing: Promise<string | null> | null = null;
-let pending: { promise: Promise<boolean>; resolve: (ok: boolean) => void; popup: Window | null; timer: number | undefined } | null = null;
+let pending: Attempt | null = null;
 
 const state = reactive({ configured: !!config.oauthClientId });
 
@@ -107,7 +119,7 @@ const redirectUri = () => new URL('callback.html', location.href.split(/[?#]/)[0
 
 // ---- Token exchange & refresh ---------------------------------------------------
 async function tokenRequest(params: Record<string, string>): Promise<string> {
-  const r = await fetch(tokenUrl, { method: 'POST', body: new URLSearchParams(params) });
+  const r = await fetch(tokenUrl, { method: 'POST', body: new URLSearchParams(params), signal: AbortSignal.timeout(ANSWER_WITHIN) });
   const j = await r.json().catch(() => null);
   if (!r.ok || !j?.access_token) {
     throw new Error(j?.error_description || j?.message || j?.error || `Token request failed (HTTP ${r.status})`);
@@ -167,7 +179,7 @@ async function fetchIdentity(): Promise<void> {
   const token = await getToken();
   if (!token) { auth.username = null; auth.rights = []; return; }
   try {
-    const res: any = await api(config.commonsApi, { action: 'query', meta: 'userinfo', uiprop: 'rights' }, { token });
+    const res: any = await api(config.commonsApi, { action: 'query', meta: 'userinfo', uiprop: 'rights' }, { token, signal: AbortSignal.timeout(ANSWER_WITHIN) });
     const ui = res?.query?.userinfo;
     if (ui && !ui.anon) {
       auth.username = ui.name;
@@ -184,10 +196,35 @@ async function fetchIdentity(): Promise<void> {
   }
 }
 
+/** What a full-page sign-in came back with. */
+type Return = { code: string; state: string } | { refused: string; message: string | null };
+
+/**
+ * A full-page sign-in ends on this page with ?code=&state= in the address, or with the reason
+ * there is no code. Take that out at once, before the user reloads or copies it, and put back the
+ * place the user left from.
+ */
+function takeReturn(): Return | null {
+  const qs = new URLSearchParams(location.search);
+  const code = qs.get('code');
+  const refused = qs.get('oauth_error');
+  if (refused === null && !code) return null; // an ordinary visit
+  const stash = readStash();
+  history.replaceState(null, '', location.pathname + (stash?.ret || location.hash));
+  window.dispatchEvent(new Event('hashchange')); // the router goes by the address
+  if (refused === null) return { code: code!, state: qs.get('state') ?? '' };
+  // Why there is no code is worth telling only as the answer to a sign-in this window started.
+  if (!stash) return null;
+  sessionStorage.removeItem(PKCE_KEY);
+  return { refused, message: qs.get('oauth_message') };
+}
+
 function settleLogin(ok: boolean) {
   if (!pending) return;
   clearInterval(pending.timer);
   if (ok) { try { pending.popup?.close(); } catch { /* already closed */ } }
+  // The attempt is over: what was kept to check its answer is of no use any more.
+  try { sessionStorage.removeItem(PKCE_KEY); } catch { /* storage unavailable */ }
   const { resolve } = pending;
   pending = null;
   auth.busy = false;
@@ -210,7 +247,8 @@ export function login(): Promise<boolean> {
   const popup = window.open('', POPUP_NAME, 'width=560,height=760');
   let resolve!: (ok: boolean) => void;
   const promise = new Promise<boolean>((res) => (resolve = res));
-  pending = { promise, resolve, popup, timer: undefined };
+  const attempt: Attempt = { promise, resolve, popup, timer: undefined, answered: false };
+  pending = attempt;
   auth.busy = true;
   auth.error = null;
 
@@ -225,11 +263,11 @@ export function login(): Promise<boolean> {
     })}`;
     if (popup) {
       popup.location.href = url;
-      pending!.timer = window.setInterval(() => {
+      attempt.timer = window.setInterval(() => {
         if (!popup.closed) return;
-        clearInterval(pending?.timer);
-        // Grace period: the callback's message may still be in flight.
-        setTimeout(() => settleLogin(false), 2000);
+        clearInterval(attempt.timer);
+        // Closed without an answer? Give the callback's message a moment: it may be in flight.
+        setTimeout(() => { if (pending === attempt && !attempt.answered) settleLogin(false); }, 2000);
       }, 500);
     } else {
       location.assign(url); // popup blocked: come back through callback.html
@@ -246,6 +284,7 @@ export function logout() {
 }
 
 export async function initAuth(): Promise<void> {
+  const back = takeReturn(); // first, before anything is awaited
   const override = await loadDevOverride();
   if (override?.accessToken) {
     overrideToken = override.accessToken;
@@ -271,6 +310,7 @@ export async function initAuth(): Promise<void> {
       return;
     }
     if (ev.data.type !== 'same-spot-oauth') return;
+    if (pending) pending.answered = true;
     try {
       await exchangeCode(String(ev.data.code), ev.data.state ?? null);
       await fetchIdentity();
@@ -290,25 +330,19 @@ export async function initAuth(): Promise<void> {
     if (pending && auth.username) settleLogin(true);
   });
 
-  // Full-page route: back from callback.html with ?code=&state= (or with the reason it failed).
-  const qs = new URLSearchParams(location.search);
-  const code = qs.get('code');
-  const failure = qs.get('oauth_error');
-  const stash = readStash();
-  if (stash && (failure !== null || (code && qs.get('state')))) {
+  // Full-page route: back from callback.html with a code, or with the reason there is none.
+  if (back) {
     auth.returned = true;
     let problem: string | null = null;
-    if (failure !== null) {
-      sessionStorage.removeItem(PKCE_KEY);
-      problem = refusal(failure, qs.get('oauth_message'));
+    if ('refused' in back) {
+      problem = refusal(back.refused, back.message);
     } else {
       try {
-        await exchangeCode(code!, qs.get('state'));
+        await exchangeCode(back.code, back.state);
       } catch (err) {
         problem = (err as Error).message;
       }
     }
-    history.replaceState(null, '', location.pathname + (stash.ret || location.hash));
     if (overrideToken || session) await fetchIdentity();
     if (problem) auth.error = problem;
     // This is the sign-in window itself and it could not reach the window that opened it. That
@@ -323,5 +357,5 @@ export async function initAuth(): Promise<void> {
 /** Why the authorization server sent the user back without a code. */
 function refusal(error: unknown, message: unknown): AuthProblem | string {
   if (error === 'access_denied' || !message) return 'cancelled';
-  return String(message);
+  return String(message).slice(0, 300);
 }

@@ -19,7 +19,7 @@ export interface Popup {
 
 /** One browser window showing the tool at an address. */
 export function openPage(href: string, name = '') {
-  const url = new URL(href);
+  let url = new URL(href);
   const listeners = new Map<string, Array<(ev: unknown) => unknown>>();
   const page = {
     popups: [] as Popup[],
@@ -40,11 +40,21 @@ export function openPage(href: string, name = '') {
       get hash() { return url.hash; },
       assign(to: string) { page.wentTo.push(to); },
     },
-    history: { replaceState(_state: unknown, _title: string, to: string) { page.addressBar.push(to); } },
+    history: {
+      /** Changes the address without loading anything, and without telling anyone. */
+      replaceState(_state: unknown, _title: string, to: string) {
+        page.addressBar.push(to);
+        url = new URL(to, url);
+      },
+    },
     window: {
       name,
       addEventListener(type: string, fn: (ev: unknown) => unknown) {
         listeners.set(type, [...(listeners.get(type) ?? []), fn]);
+      },
+      dispatchEvent(ev: Event) {
+        for (const fn of listeners.get(ev.type) ?? []) fn(ev);
+        return true;
       },
       open(_url: string, popupName: string) {
         if (page.popupsBlocked) return null;
@@ -69,21 +79,28 @@ export function openPage(href: string, name = '') {
 export type Page = ReturnType<typeof openPage>;
 
 /**
- * Load the tool in a window: a fresh instance of the sign-in module, started up.
+ * Load the tool in a window: fresh instances of the router and the sign-in module, started the
+ * way src/main.ts starts them (`routerFirst: false` for the other order).
  * `localStorage` and `fetch` are the caller's to provide (vi.stubGlobal).
  */
-export async function loadSignIn(page: Page, session: FakeStorage) {
+export async function loadSignIn(page: Page, session: FakeStorage, { routerFirst = true } = {}) {
   vi.resetModules();
   // No page while the modules load (Vue would take the stand-ins for a real DOM).
   vi.stubGlobal('window', undefined);
   vi.stubGlobal('document', undefined);
   const mod = await import('../src/api/auth');
+  const { initRouter, route } = await import('../src/router');
   vi.stubGlobal('window', page.window);
   vi.stubGlobal('location', page.location);
   vi.stubGlobal('history', page.history);
   vi.stubGlobal('sessionStorage', session);
-  await mod.initAuth();
-  return { auth: mod.auth, login: mod.login, logout: mod.logout, getToken: mod.getToken, signInConfigured: mod.signInConfigured, canAddLinks: mod.canAddLinks, page, session };
+  if (routerFirst) initRouter();
+  const ready = mod.initAuth();
+  if (!routerFirst) initRouter();
+  /** Which page of the tool shows once the modules have started, before anything was awaited. */
+  const startedAt = { ...route };
+  await ready;
+  return { auth: mod.auth, login: mod.login, logout: mod.logout, getToken: mod.getToken, signInConfigured: mod.signInConfigured, canAddLinks: mod.canAddLinks, route, startedAt, page, session };
 }
 export type Tab = Awaited<ReturnType<typeof loadSignIn>>;
 

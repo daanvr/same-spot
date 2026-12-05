@@ -80,11 +80,20 @@ class Wikimedia {
     return { access: `access-${n}`, refresh: withRefreshToken ? `refresh-${n}` : null, expires };
   }
 
+  /** Requests that would wait for ever if the server never answered. */
+  withoutTimeLimit: string[] = [];
+  /** A slow token endpoint: it answers once this is settled. */
+  tokenAnswersAfter: Promise<void> | null = null;
+
   fetch = async (input: unknown, init: RequestInit = {}): Promise<Response> => {
     const url = String(input);
     this.requested.push(url);
     if (url === LOCAL_FILE) return this.localFile ? reply(this.localFile) : new Response('Not found', { status: 404 });
-    if (url === this.tokenEndpoint) return this.token(init);
+    if (!(init.signal instanceof AbortSignal)) this.withoutTimeLimit.push(url);
+    if (url === this.tokenEndpoint) {
+      await this.tokenAnswersAfter;
+      return this.token(init);
+    }
     if (url.startsWith(COMMONS)) return this.whoAmI(init);
     return new Response('Not found', { status: 404 });
   };
@@ -141,12 +150,12 @@ let local: FakeStorage;
 let clientInConfig: string;
 
 /** Load the tool in a window: a fresh instance of the sign-in module, started up. */
-function load(page: Page = makePage(), session: FakeStorage = new FakeStorage()) {
+function load(page: Page = makePage(), session: FakeStorage = new FakeStorage(), order: { routerFirst?: boolean } = {}) {
   vi.doMock('../src/config', async () => {
     const real = await vi.importActual<typeof import('../src/config')>('../src/config');
     return { config: { ...real.config, oauthClientId: clientInConfig } };
   });
-  return loadSignIn(page, session);
+  return loadSignIn(page, session, order);
 }
 
 /** callback.html in the sign-in window hands the answer to the window that opened it. */
@@ -287,6 +296,7 @@ describe('logging in through the sign-in window', () => {
     expect(tab.auth.error).toBe('cancelled');
     expect(tab.auth.busy).toBe(false);
     expect(wikimedia.tokenRequests).toHaveLength(0);
+    expect(tab.session.getItem(PKCE_KEY)).toBeNull(); // nothing of the attempt is kept
   });
 
   it('passes on what the server says when it refuses for another reason', async () => {
@@ -338,6 +348,64 @@ describe('logging in through the sign-in window', () => {
     expect(await outcome).toBe(false);
     expect(tab.auth.error).toBeNull();
     expect(tab.auth.busy).toBe(false);
+    expect(tab.session.getItem(PKCE_KEY)).toBeNull(); // nothing of the attempt is kept
+  });
+
+  it('waits for a slow answer from the server, although the sign-in window has closed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    let answer!: () => void;
+    wikimedia.tokenAnswersAfter = new Promise((resolve) => { answer = resolve; });
+    const tab = await load();
+    const { outcome, popup, request } = await startLogin(tab);
+    let settled: boolean | undefined;
+    void outcome.then((ok) => { settled = ok; });
+
+    // The callback page hands over the code and closes its window; the token endpoint takes its time.
+    const { code, state } = wikimedia.allow(request.href);
+    const handled = tab.page.receive('message', callbackMessage({ type: 'same-spot-oauth', code, state }));
+    popup.closed = true;
+    await until(() => wikimedia.requested.includes(TOKEN)); // asked, not answered yet
+    vi.advanceTimersByTime(10_000);
+    await Promise.resolve();
+    expect(settled).toBeUndefined(); // not given up on
+    expect(tab.auth.busy).toBe(true);
+
+    answer();
+    await handled;
+    expect(await outcome).toBe(true);
+    expect(tab.auth.username).toBe('Example');
+  });
+
+  it('does not let a window that closed during an earlier attempt end the next one', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const tab = await load();
+    const first = await startLogin(tab);
+    first.popup.closed = true;
+    vi.advanceTimersByTime(600); // noticed: the answer gets two more seconds
+    await tab.page.receive('message', callbackMessage({ type: 'same-spot-oauth-error', error: 'access_denied', message: 'Denied' }));
+    expect(await first.outcome).toBe(false);
+
+    const second = await startLogin(tab); // straight away
+    let settled: boolean | undefined;
+    void second.outcome.then((ok) => { settled = ok; });
+    vi.advanceTimersByTime(3000); // the first attempt's two seconds run out
+    await Promise.resolve();
+    expect(settled).toBeUndefined();
+    expect(tab.auth.busy).toBe(true);
+
+    const { code, state } = wikimedia.allow(second.request.href);
+    await tab.page.receive('message', callbackMessage({ type: 'same-spot-oauth', code, state }));
+    expect(await second.outcome).toBe(true);
+  });
+
+  it('gives the servers a time limit to answer', async () => {
+    const tab = await load();
+    const { outcome, request } = await startLogin(tab);
+    const { code, state } = wikimedia.allow(request.href);
+    await tab.page.receive('message', callbackMessage({ type: 'same-spot-oauth', code, state }));
+    expect(await outcome).toBe(true);
+    expect(wikimedia.requested).toHaveLength(2); // the token endpoint and "who am I"
+    expect(wikimedia.withoutTimeLimit).toEqual([]);
   });
 
   it('is not signed in when Commons does not recognise the user', async () => {
@@ -399,6 +467,8 @@ describe('logging in with the whole page, when popups are blocked', () => {
     expect(back.auth.username).toBe('Example');
     expect(back.auth.error).toBeNull();
     expect(back.page.addressBar).toEqual(['/same-spot/#/set/abc123/mark']);
+    expect(back.page.location.href).toBe(`${SITE}#/set/abc123/mark`); // the code is out of the address
+    expect(back.route).toMatchObject({ name: 'mark', setId: 'abc123' }); // and the tool shows that place
     expect(back.page.closed).toBe(false);
     expect(back.session.getItem(PKCE_KEY)).toBeNull();
     expect(wikimedia.tokenRequests).toHaveLength(1);
@@ -412,8 +482,33 @@ describe('logging in with the whole page, when popups are blocked', () => {
     expect(back.auth.error).toBe('cancelled');
     expect(back.auth.username).toBeNull();
     expect(back.page.addressBar).toEqual(['/same-spot/#/set/abc123/mark']);
+    expect(back.route).toMatchObject({ name: 'mark', setId: 'abc123' });
     expect(back.session.getItem(PKCE_KEY)).toBeNull();
     expect(wikimedia.tokenRequests).toHaveLength(0);
+  });
+
+  it('shows the place the user left from the first moment, whichever part of the tool starts first', async () => {
+    for (const routerFirst of [true, false]) {
+      const { tab, authorizeUrl } = await leaveForMeta();
+      const { code, state } = wikimedia.allow(authorizeUrl);
+      const back = await load(makePage(`${SITE}?code=${code}&state=${state}`), tab.session, { routerFirst });
+      // Before anything was awaited: no moment with the overview on screen or the code in the address.
+      expect(back.startedAt, `router first: ${routerFirst}`).toMatchObject({ name: 'mark', setId: 'abc123' });
+      expect(back.auth.username).toBe('Example');
+    }
+  });
+
+  it('comes back to the overview when that is where the user left', async () => {
+    const before = makePage(SITE);
+    before.popupsBlocked = true;
+    const tab = await load(before);
+    void tab.login();
+    await until(() => before.wentTo.length > 0);
+    const { code, state } = wikimedia.allow(before.wentTo[0]);
+    const back = await load(makePage(`${SITE}?code=${code}&state=${state}`), tab.session);
+    expect(back.page.location.href).toBe(SITE);
+    expect(back.route.name).toBe('home');
+    expect(back.auth.username).toBe('Example');
   });
 
   it('does not act on a code in the address that this browser never asked for', async () => {
@@ -422,20 +517,54 @@ describe('logging in with the whole page, when popups are blocked', () => {
     const { code, state } = wikimedia.allow(request.href);
 
     // Someone is sent a link with a code and state in it; this browser started no sign-in.
-    const victim = await load(makePage(`${SITE}?code=${code}&state=${state}`), new FakeStorage());
-    expect(victim.auth.returned).toBe(false);
-    expect(victim.auth.username).toBeNull();
+    const victim = await load(makePage(`${SITE}?code=${code}&state=${state}#/set/abc123/mark`), new FakeStorage());
     expect(wikimedia.tokenRequests).toHaveLength(0);
-    expect(victim.page.addressBar).toEqual([]);
+    expect(victim.auth.username).toBeNull();
+    expect(victim.auth.returned).toBe(true);
+    expect(victim.auth.error).toBe('unverified');
+    expect(victim.page.location.href).toBe(`${SITE}#/set/abc123/mark`); // the code does not stay in the address
   });
 
-  it('rejects a code that comes back with another state', async () => {
-    const { tab, authorizeUrl } = await leaveForMeta();
-    const { code } = wikimedia.allow(authorizeUrl);
-    const back = await load(makePage(`${SITE}?code=${code}&state=forged`), tab.session);
-    expect(back.auth.error).toBe('unverified');
-    expect(back.auth.username).toBeNull();
+  it('keeps an earlier login when such a link is opened', async () => {
+    local.setItem(SESSION_KEY, JSON.stringify(wikimedia.earlierSession(Date.now() + 3600_000)));
+    const tab = await load(makePage(`${SITE}?code=made-up&state=made-up`), new FakeStorage());
     expect(wikimedia.tokenRequests).toHaveLength(0);
+    expect(tab.auth.username).toBe('Example');
+    expect(tab.auth.error).toBe('unverified');
+    expect(storedSession()).not.toBeNull();
+  });
+
+  it('says nothing about a reason in the address that this browser never asked for', async () => {
+    const tab = await load(makePage(`${SITE}?oauth_error=server_error&oauth_message=Your+account+is+locked#/set/abc123/mark`), new FakeStorage());
+    expect(tab.auth.returned).toBe(false);
+    expect(tab.auth.error).toBeNull();
+    expect(tab.page.location.href).toBe(`${SITE}#/set/abc123/mark`);
+  });
+
+  it('keeps what the server says to a few lines', async () => {
+    const { tab } = await leaveForMeta();
+    const back = await load(makePage(`${SITE}?oauth_error=server_error&oauth_message=${'x'.repeat(2000)}`), tab.session);
+    expect(back.auth.error).toBe('x'.repeat(300));
+  });
+
+  it('rejects a code that comes back with another state, or with none', async () => {
+    for (const state of ['&state=forged', '&state=', '']) {
+      const { tab, authorizeUrl } = await leaveForMeta();
+      const { code } = wikimedia.allow(authorizeUrl);
+      const back = await load(makePage(`${SITE}?code=${code}${state}`), tab.session);
+      expect(back.auth.error, state).toBe('unverified');
+      expect(back.auth.username).toBeNull();
+      expect(back.page.location.href).toBe(`${SITE}#/set/abc123/mark`);
+      expect(wikimedia.tokenRequests).toHaveLength(0);
+    }
+  });
+
+  it('leaves an ordinary address alone', async () => {
+    for (const address of [SITE, `${SITE}#/set/abc123/mark`, `${SITE}?state=x#/set/abc123/mark`, `${SITE}?lang=nl`]) {
+      const tab = await load(makePage(address));
+      expect(tab.page.addressBar, address).toEqual([]);
+      expect(tab.auth.returned).toBe(false);
+    }
   });
 });
 
