@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
 import vue from '@vitejs/plugin-vue';
 import { fileURLToPath, URL } from 'node:url';
+import { oauthStandIn } from './dev/oauth-standin.ts';
 
 /**
  * What the built site may load and talk to. A static host cannot send
@@ -37,12 +38,15 @@ function contentSecurityPolicy(): Plugin {
 
 // Relative base: the built site works from any path (GitHub Pages serves it
 // under /<repo>/) — routing is hash-based, so no server rewrites are needed.
-export default defineConfig({
+//
+// `vite --mode standin` (npm run dev:standin) adds a stand-in for Wikimedia's
+// sign-in to the development server; see dev/oauth-standin.ts.
+export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [vue(), contentSecurityPolicy()],
+  plugins: [vue(), contentSecurityPolicy(), ...(mode === 'standin' ? [oauthStandIn()] : [])],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { port: 5183, strictPort: true, host: '127.0.0.1' },
   preview: { port: 5184, strictPort: true, host: '127.0.0.1' },
   build: { target: 'es2022', sourcemap: true, chunkSizeWarningLimit: 900 },
   test: { environment: 'node', include: ['tests/**/*.test.ts'] },
-});
+}));

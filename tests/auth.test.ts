@@ -11,8 +11,8 @@
  * it is: the last part joins it to the sign-in module, all the way round.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadSignIn, openCallbackPage, openPage, startLogin, until, type Page } from './browser';
 import { FakeStorage } from './helpers';
 
 const SITE = 'https://daanvr.github.io/same-spot/';
@@ -133,137 +133,26 @@ class Wikimedia {
   }
 }
 
-interface Popup {
-  name: string;
-  closed: boolean;
-  focused: number;
-  location: { href: string };
-  /** The window's own copy of sessionStorage, taken the moment it opened. */
-  sessionStorage: FakeStorage;
-  close(): void;
-  focus(): void;
-}
-
 /** One browser window showing the tool. */
-function makePage(href = `${SITE}#/set/abc123/mark`, name = '') {
-  const url = new URL(href);
-  const listeners = new Map<string, Array<(ev: unknown) => unknown>>();
-  const page = {
-    popups: [] as Popup[],
-    popupsBlocked: false,
-    wentTo: [] as string[],
-    addressBar: [] as string[],
-    closed: false,
-    /** Deliver an event the way the browser does; resolves once the handlers are done. */
-    async receive(type: string, ev: unknown) {
-      await Promise.all((listeners.get(type) ?? []).map((fn) => fn(ev)));
-    },
-    location: {
-      get href() { return url.href; },
-      get origin() { return url.origin; },
-      get hostname() { return url.hostname; },
-      get pathname() { return url.pathname; },
-      get search() { return url.search; },
-      get hash() { return url.hash; },
-      assign(to: string) { page.wentTo.push(to); },
-    },
-    history: { replaceState(_state: unknown, _title: string, to: string) { page.addressBar.push(to); } },
-    window: {
-      name,
-      addEventListener(type: string, fn: (ev: unknown) => unknown) {
-        listeners.set(type, [...(listeners.get(type) ?? []), fn]);
-      },
-      open(_url: string, popupName: string) {
-        if (page.popupsBlocked) return null;
-        const popup: Popup = {
-          name: popupName,
-          closed: false,
-          focused: 0,
-          location: { href: '' },
-          sessionStorage: (globalThis.sessionStorage as unknown as FakeStorage).copy(),
-          close() { this.closed = true; },
-          focus() { this.focused++; },
-        };
-        page.popups.push(popup);
-        return popup;
-      },
-      close() { page.closed = true; },
-      setInterval: (fn: () => void, ms: number) => setInterval(fn, ms),
-    },
-  };
-  return page;
-}
-type Page = ReturnType<typeof makePage>;
+const makePage = (href = `${SITE}#/set/abc123/mark`, name = '') => openPage(href, name);
 
 let wikimedia: Wikimedia;
 let local: FakeStorage;
 let clientInConfig: string;
 
 /** Load the tool in a window: a fresh instance of the sign-in module, started up. */
-async function load(page: Page = makePage(), session: FakeStorage = new FakeStorage()) {
-  vi.resetModules();
+function load(page: Page = makePage(), session: FakeStorage = new FakeStorage()) {
   vi.doMock('../src/config', async () => {
     const real = await vi.importActual<typeof import('../src/config')>('../src/config');
     return { config: { ...real.config, oauthClientId: clientInConfig } };
   });
-  // No page while the modules load (Vue would take the stand-ins for a real DOM).
-  vi.stubGlobal('window', undefined);
-  vi.stubGlobal('document', undefined);
-  const mod = await import('../src/api/auth');
-  vi.stubGlobal('window', page.window);
-  vi.stubGlobal('location', page.location);
-  vi.stubGlobal('history', page.history);
-  vi.stubGlobal('sessionStorage', session);
-  await mod.initAuth();
-  return { auth: mod.auth, login: mod.login, logout: mod.logout, getToken: mod.getToken, signInConfigured: mod.signInConfigured, canAddLinks: mod.canAddLinks, page, session };
-}
-
-/** Wait for work that does not run on timers (hashing, promises). */
-async function until(done: () => boolean) {
-  for (let i = 0; i < 500 && !done(); i++) await new Promise((resolve) => setImmediate(resolve));
-  expect(done()).toBe(true);
-}
-
-/** Press "Log in" and wait until the sign-in window shows Meta-Wiki. */
-async function startLogin(tab: Awaited<ReturnType<typeof load>>) {
-  const outcome = tab.login();
-  const popup = tab.page.popups.at(-1)!;
-  await until(() => popup.location.href !== '');
-  return { outcome, popup, request: new URL(popup.location.href, tab.page.location.href) };
+  return loadSignIn(page, session);
 }
 
 /** callback.html in the sign-in window hands the answer to the window that opened it. */
 const callbackMessage = (data: object, origin = new URL(SITE).origin) => ({ origin, data });
 
 const storedSession = () => JSON.parse(local.getItem(SESSION_KEY) ?? 'null');
-
-/**
- * Open public/callback.html at an address, the way the browser does when Meta-Wiki sends the user
- * back: its own script runs. `opener` is the window that opened this one, if it can be reached.
- */
-function openCallbackPage(href: string, opener: 'open' | 'closed' | 'none') {
-  const html = readFileSync(new URL('../public/callback.html', import.meta.url), 'utf8');
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  expect(scripts).toHaveLength(1);
-  const url = new URL(href);
-  const did = {
-    /** What it told the window that opened it, and which site it allowed to read that. */
-    posted: [] as Array<{ data: { type: string } & Record<string, string>; readableBy: string }>,
-    closedItself: false,
-    /** Where it sent the browser instead. */
-    wentTo: null as string | null,
-  };
-  const win = {
-    opener: opener === 'none' ? null : {
-      closed: opener === 'closed',
-      postMessage(data: { type: string } & Record<string, string>, readableBy: string) { did.posted.push({ data, readableBy }); },
-    },
-    close() { did.closedItself = true; },
-  };
-  const loc = { search: url.search, origin: url.origin, replace(to: string) { did.wentTo = new URL(to, url).href; } };
-  new Function('window', 'location', scripts[0][1])(win, loc);
-  return did;
-}
 
 beforeEach(() => {
   wikimedia = new Wikimedia();

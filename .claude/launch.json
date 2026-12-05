@@ -12,6 +12,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "preview"],
       "port": 5184
+    },
+    {
+      "name": "same-spot-standin",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev:standin"],
+      "port": 5183
     }
   ]
 }
