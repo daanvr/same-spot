@@ -186,7 +186,7 @@ npm install
 npm run dev          # http://localhost:5183
 npm run dev:standin  # the same, with a stand-in for Wikimedia's sign-in (see below)
 npm test             # unit tests (vitest)
-npm run test:e2e     # logging in, in headless Chrome, against the stand-in
+npm run test:e2e     # headless Chrome: logging in against the stand-in, the top bar at every width
 npm run build        # type-check and build into dist/
 npm run preview      # serve the build on http://localhost:5184
 npm run check:secrets
@@ -229,6 +229,17 @@ Allow, renewal, a second tab, popups blocked, logging out) with made-up tokens a
 "who am I" answered locally: nothing leaves the computer and no account is involved. It
 needs Chrome, Chromium or Edge (`CHROME_PATH` to point at one).
 
+### The top bar at every width
+
+The same command then sweeps the top bar from 320 to 1920 px ([`e2e/header.mjs`](e2e/header.mjs)),
+in both languages, logged out and logged in, with the longest label on the save button, while
+the title is being edited, and when the browser refuses to store. It checks what has to hold
+with any font and any wording: the page is never wider than the window, every control is
+inside the bar and wide enough for what is in it, the title keeps room, and no word is cut off
+for want of a fraction of a pixel. `node e2e/header.mjs --show` prints what the bar looks like
+at each width, `--shots=<folder>` saves pictures of it, and a URL as argument sweeps a site
+that is running.
+
 ### Layout
 
 ```
@@ -241,7 +252,7 @@ src/
 public/         callback.html (OAuth redirect target), the bundled example set
 dev/            the stand-in for Wikimedia's sign-in (development server only)
 tests/          vitest
-e2e/            the sign-in flow in a real browser
+e2e/            in a real browser: the sign-in flow, the top bar at every width
 scripts/        check-no-secrets.mjs, i18n-keys.mjs
 ```
 

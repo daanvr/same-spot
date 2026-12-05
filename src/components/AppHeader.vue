@@ -146,7 +146,7 @@ function onSettings(value: unknown) {
 </script>
 
 <template>
-  <header class="hdr">
+  <header class="hdr" :class="{ 'hdr--set': inSet }">
     <a class="hdr__brand" href="#/" :aria-label="t('header-home')" @click.prevent="go('')">
       <svg class="hdr__logo" viewBox="0 0 32 32" aria-hidden="true">
         <rect x="2" y="6" width="17" height="14" rx="2" class="hdr__logo-a" />
@@ -184,7 +184,8 @@ function onSettings(value: unknown) {
           :aria-current="route.name === 'collect' ? 'page' : undefined"
           @click.prevent="go(setPath(set.id, 'collect'))"
         >
-          <span class="hdr__step-n">1</span> {{ t('step-collect') }}
+          <span class="hdr__step-n">1</span>
+          <span class="hdr__step-label">{{ t('step-collect') }}</span>
           <span class="hdr__step-count">{{ set.files.length }}</span>
         </a>
         <a
@@ -194,93 +195,106 @@ function onSettings(value: unknown) {
           :aria-current="route.name === 'mark' ? 'page' : undefined"
           @click.prevent="go(setPath(set.id, 'mark'))"
         >
-          <span class="hdr__step-n">2</span> {{ t('step-mark') }}
+          <span class="hdr__step-n">2</span>
+          <span class="hdr__step-label">{{ t('step-mark') }}</span>
           <span class="hdr__step-count">{{ set.spots.length }}</span>
         </a>
       </nav>
     </template>
 
-    <div class="hdr__spacer" />
+    <!-- Everything on the right is one group: when the line is full it goes to the next one as a whole. -->
+    <div class="hdr__actions">
+      <template v-if="inSet && set && !readonly">
+        <div class="hdr__undo">
+          <cdx-button v-tooltip="t('undo')" weight="quiet" :aria-label="t('undo')" :disabled="!store.undoCount" @click="undo">
+            <cdx-icon :icon="cdxIconUndo" />
+          </cdx-button>
+          <cdx-button v-tooltip="t('redo')" weight="quiet" :aria-label="t('redo')" :disabled="!store.redoCount" @click="redo">
+            <cdx-icon :icon="cdxIconRedo" />
+          </cdx-button>
+        </div>
 
-    <template v-if="inSet && set && !readonly">
-      <div class="hdr__undo">
-        <cdx-button v-tooltip="t('undo')" weight="quiet" :aria-label="t('undo')" :disabled="!store.undoCount" @click="undo">
-          <cdx-icon :icon="cdxIconUndo" />
-        </cdx-button>
-        <cdx-button v-tooltip="t('redo')" weight="quiet" :aria-label="t('redo')" :disabled="!store.redoCount" @click="redo">
-          <cdx-icon :icon="cdxIconRedo" />
-        </cdx-button>
-      </div>
+        <span v-if="store.storageError" class="hdr__status hdr__status--warn" :title="t('storage-error-help')">
+          <cdx-icon :icon="cdxIconAlert" size="small" /> {{ t('storage-error') }}
+        </span>
+        <span v-else class="hdr__status" :title="t('saved-local-help')">
+          <cdx-icon :icon="cdxIconCheck" size="small" /> {{ t('saved-local') }}
+        </span>
 
-      <span v-if="store.storageError" class="hdr__status hdr__status--warn" :title="t('storage-error-help')">
-        <cdx-icon :icon="cdxIconAlert" size="small" /> {{ t('storage-error') }}
-      </span>
-      <span v-else class="hdr__status" :title="t('saved-local-help')">
-        <cdx-icon :icon="cdxIconCheck" size="small" /> {{ t('saved-local') }}
-      </span>
+        <div class="hdr__save">
+          <!-- On a phone only the icon shows; the words stay there for a screen reader. -->
+          <cdx-button
+            :action="linked && !dirty ? 'default' : 'progressive'"
+            :weight="dirty || (!linked && signedIn) ? 'primary' : 'normal'"
+            :disabled="sync.busy || (linked && !dirty)"
+            :title="linked && store.remote ? t('save-commons-linked-title', store.remote.pageTitle, fmtAgo(store.remote.savedAt)) : t('save-commons-title')"
+            @click="save"
+          >
+            <cdx-icon :icon="linked && !dirty ? cdxIconCheck : cdxIconUpload" />
+            <span class="hdr__save-label">{{ sync.busy ? t('save-commons-busy') : linked ? (dirty ? t('save-commons-changes') : t('save-commons-saved')) : t('save-commons') }}</span>
+          </cdx-button>
+          <cdx-menu-button
+            v-model:selected="moreSelection"
+            :menu-items="moreItems"
+            :aria-label="t('menu-more')"
+            @update:selected="onMore"
+          >
+            <cdx-icon :icon="cdxIconEllipsis" />
+          </cdx-menu-button>
+        </div>
+      </template>
 
-      <div class="hdr__save">
-        <cdx-button
-          :action="linked && !dirty ? 'default' : 'progressive'"
-          :weight="dirty || (!linked && signedIn) ? 'primary' : 'normal'"
-          :disabled="sync.busy || (linked && !dirty)"
-          :title="linked && store.remote ? t('save-commons-linked-title', store.remote.pageTitle, fmtAgo(store.remote.savedAt)) : t('save-commons-title')"
-          @click="save"
-        >
-          <cdx-icon :icon="linked && !dirty ? cdxIconCheck : cdxIconUpload" />
-          {{ sync.busy ? t('save-commons-busy') : linked ? (dirty ? t('save-commons-changes') : t('save-commons-saved')) : t('save-commons') }}
-        </cdx-button>
-        <cdx-menu-button
-          v-model:selected="moreSelection"
-          :menu-items="moreItems"
-          :aria-label="t('menu-more')"
-          @update:selected="onMore"
-        >
-          <cdx-icon :icon="cdxIconEllipsis" />
-        </cdx-menu-button>
-      </div>
-    </template>
+      <cdx-menu-button
+        v-if="signedIn"
+        v-model:selected="accountSelection"
+        class="hdr__account"
+        :menu-items="accountItems"
+        :aria-label="t('account-menu-user', auth.username ?? '')"
+        :title="auth.username ?? undefined"
+        @update:selected="onAccount"
+      >
+        <cdx-icon :icon="cdxIconUserAvatar" />
+        <span class="hdr__username">{{ auth.username }}</span>
+        <span v-if="auth.devToken" class="hdr__dev" :title="t('account-dev-help')">dev</span>
+      </cdx-menu-button>
+      <!-- The words go away on a narrow screen: the button keeps its name and gets a tooltip. -->
+      <cdx-button
+        v-else-if="auth.ready"
+        v-tooltip="t('account-login')"
+        class="hdr__login"
+        weight="quiet"
+        :aria-label="t('account-login')"
+        :disabled="auth.busy"
+        @click="signIn"
+      >
+        <cdx-icon :icon="cdxIconLogIn" /> <span class="hdr__username">{{ t('account-login') }}</span>
+      </cdx-button>
 
-    <cdx-menu-button
-      v-if="signedIn"
-      v-model:selected="accountSelection"
-      class="hdr__account"
-      :menu-items="accountItems"
-      :aria-label="t('account-menu-user', auth.username ?? '')"
-      :title="auth.username ?? undefined"
-      @update:selected="onAccount"
-    >
-      <cdx-icon :icon="cdxIconUserAvatar" />
-      <span class="hdr__username">{{ auth.username }}</span>
-      <span v-if="auth.devToken" class="hdr__dev" :title="t('account-dev-help')">dev</span>
-    </cdx-menu-button>
-    <!-- The words go away on a narrow screen: the button keeps its name and gets a tooltip. -->
-    <cdx-button
-      v-else-if="auth.ready"
-      v-tooltip="t('account-login')"
-      weight="quiet"
-      :aria-label="t('account-login')"
-      :disabled="auth.busy"
-      @click="signIn"
-    >
-      <cdx-icon :icon="cdxIconLogIn" /> <span class="hdr__username">{{ t('account-login') }}</span>
-    </cdx-button>
-
-    <cdx-menu-button
-      v-model:selected="settingsSelection"
-      :menu-items="settingsItems"
-      :aria-label="t('settings-menu')"
-      @update:selected="onSettings"
-    >
-      <cdx-icon :icon="cdxIconSettings" />
-    </cdx-menu-button>
+      <cdx-menu-button
+        v-model:selected="settingsSelection"
+        class="hdr__settings"
+        :menu-items="settingsItems"
+        :aria-label="t('settings-menu')"
+        @update:selected="onSettings"
+      >
+        <cdx-icon :icon="cdxIconSettings" />
+      </cdx-menu-button>
+    </div>
   </header>
 </template>
 
 <style scoped>
+/*
+ * One line when everything fits, more when it does not: nothing is squeezed and nothing leaves
+ * the window. Room on a line goes to one thing at a time – first the title, up to its own width,
+ * then the words of the status – so that nothing ends up a fraction of a pixel short, which cuts
+ * a word off with an ellipsis. The media queries at the end only take words away earlier, to
+ * keep to one line for longer.
+ */
 .hdr {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-height: 50px;
@@ -299,13 +313,26 @@ function onSettings(value: unknown) {
 .hdr__logo-dot { fill: #d73333; }
 .hdr__name { font-size: 1.125rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
 
-.hdr__set { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; margin-inline-start: 4px; padding-inline-start: 12px; border-inline-start: 1px solid var(--border-color-subtle); }
+/*
+ * The title keeps 8rem however full the line is, and is the first to get what the line has
+ * left, up to its own width.
+ */
+.hdr__set {
+  flex: 1000000 1 8rem;
+  min-width: 0;
+  max-width: max-content;
+  display: flex;
+  align-items: center;
+  margin-inline-start: 4px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border-color-subtle);
+}
 .hdr__title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 28vw;
+  max-width: 100%;
   padding: 4px 6px;
   border: 1px solid transparent;
   border-radius: 2px;
@@ -320,11 +347,14 @@ function onSettings(value: unknown) {
 .hdr__title--static { cursor: default; }
 .hdr__title :deep(.cdx-icon) { color: var(--color-subtle); flex: none; }
 .hdr__title-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hdr__title-input { width: min(28vw, 320px); }
+.hdr__title-input { width: 20rem; min-width: 0; max-width: 100%; }
 
-.hdr__steps { display: flex; align-self: stretch; gap: 2px; margin-inline-start: 8px; }
+/* On a line of their own that is too short (a small phone), the names of the steps give way. */
+.hdr__steps { flex: 0 1 auto; min-width: 0; display: flex; align-self: stretch; gap: 2px; margin-inline-start: 8px; }
 .hdr__step {
   display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 6px;
   padding: 0 12px;
@@ -337,7 +367,9 @@ function onSettings(value: unknown) {
 }
 .hdr__step:hover { color: var(--color-progressive); }
 .hdr__step--on { color: var(--color-progressive); border-bottom-color: var(--color-progressive); }
+.hdr__step-label { overflow: hidden; text-overflow: ellipsis; }
 .hdr__step-n {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -350,6 +382,7 @@ function onSettings(value: unknown) {
 }
 .hdr__step--on .hdr__step-n { background: var(--color-progressive); }
 .hdr__step-count {
+  flex: none;
   padding: 0 6px;
   border-radius: 9px;
   font-size: 0.75rem;
@@ -358,15 +391,28 @@ function onSettings(value: unknown) {
   background: var(--background-color-interactive);
 }
 
-.hdr__spacer { flex: 1 1 auto; }
-.hdr__undo { display: flex; }
 /*
- * Gives way before the title does. When the line is full the words wrap to a
- * second line that is cut off, so only the tick stays; its tooltip says the same.
+ * The group on the right takes what the title leaves and keeps to the right of it. Only where
+ * it does not fit a line by itself do its parts go to a further line.
+ */
+.hdr__actions {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+}
+.hdr__undo { flex: none; display: flex; }
+/*
+ * The tick is always there. Its words come when the group has room left for all of them; until
+ * then they are on a second line that is cut off, and the tooltip says the same.
  */
 .hdr__status {
-  flex: 0 1000 auto;
-  min-width: 20px;
+  flex: 1 0 auto;
+  width: 20px;
+  max-width: max-content;
   height: 20px;
   overflow: hidden;
   display: flex;
@@ -381,8 +427,11 @@ function onSettings(value: unknown) {
   white-space: nowrap;
 }
 .hdr__status :deep(.cdx-icon) { flex: none; height: 20px; color: var(--color-success); }
+/* That the browser stores nothing is said in words at every width. */
+.hdr__status--warn { flex: none; width: auto; }
 .hdr__status--warn, .hdr__status--warn :deep(.cdx-icon) { color: var(--color-warning); }
-.hdr__save { display: flex; gap: 2px; }
+.hdr__save { flex: none; display: flex; gap: 2px; }
+.hdr__account, .hdr__login, .hdr__settings { flex: none; }
 .hdr__username { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hdr__dev {
   padding: 0 5px;
@@ -395,14 +444,39 @@ function onSettings(value: unknown) {
 }
 .hdr :deep(.cdx-menu-button .cdx-toggle-button) { display: inline-flex; align-items: center; gap: 6px; }
 
+/*
+ * Narrower windows: words go and icons stay, which keeps the bar to one line for longer and
+ * leaves the title its room. The widths are those at which the wording stops fitting; Dutch
+ * wording is longer, so there it happens sooner. Nothing depends on these widths: what does not
+ * fit goes to the next line.
+ */
+@media (max-width: 1280px) {
+  .hdr--set .hdr__username { display: none; }
+}
 @media (max-width: 1180px) {
-  .hdr__status { display: none; }
+  .hdr--set .hdr__name { display: none; }
+}
+@media (max-width: 1080px) {
+  .hdr__step { padding: 0 8px; }
+  .hdr__step-count { display: none; }
+}
+@media (max-width: 1440px) {
+  .hdr--set:lang(nl) .hdr__username { display: none; }
+}
+@media (max-width: 1280px) {
+  .hdr--set:lang(nl) .hdr__name { display: none; }
+}
+@media (max-width: 1180px) {
+  .hdr--set:lang(nl) .hdr__step-count { display: none; }
+}
+@media (max-width: 520px) {
+  /* Out of sight, still read out: the button keeps its name. */
+  .hdr__save-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 400px) {
   .hdr__username { display: none; }
 }
-@media (max-width: 860px) {
-  .hdr { flex-wrap: wrap; }
-  .hdr__name { display: none; }
-  .hdr__title { max-width: 40vw; }
-  .hdr__step { padding: 0 8px; }
+@media (max-width: 360px) {
+  .hdr__step-n { display: none; }
 }
 </style>
