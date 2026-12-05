@@ -284,6 +284,7 @@ defineExpose({ focusName });
             :value="sliderValue"
             :disabled="readonly"
             :aria-label="t('inspector-geo-radius')"
+            :aria-valuetext="spot.geo.radius > 0 ? formatMeters(spot.geo.radius, locale) : t('inspector-geo-exact')"
             @input="setRadius(niceRadius(Number(($event.target as HTMLInputElement).value)))"
           />
         </label>
