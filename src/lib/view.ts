@@ -4,8 +4,6 @@
  * A view maps image pixels (of the original file) to screen pixels inside the
  * viewer:  screen = image * s + (tx, ty).
  */
-import type { PlacedMark } from './model';
-
 export interface View {
   /** Screen pixels per original image pixel. */
   s: number;
@@ -50,18 +48,6 @@ export function zoomAt(v: View, factor: number, cx: number, cy: number, img: Siz
 
 export const toImage = (v: View, sx: number, sy: number) => ({ x: (sx - v.tx) / v.s, y: (sy - v.ty) / v.s });
 export const toScreen = (v: View, x: number, y: number) => ({ x: x * v.s + v.tx, y: y * v.s + v.ty });
-
-/**
- * A close-up of a mark: centred on it, scaled so that `context` times its
- * radius fills half of the box. Exact points (r = 0) get a nominal radius.
- */
-export function markView(img: Size, box: Size, mark: PlacedMark, context: number): View {
-  const radius = Math.max(mark.r * img.w, img.w * 0.02, 12);
-  const s = Math.min(box.w, box.h) / 2 / (radius * context);
-  const cx = mark.x * img.w;
-  const cy = mark.y * img.h;
-  return clampView({ s, tx: box.w / 2 - cx * s, ty: box.h / 2 - cy * s }, img, box);
-}
 
 export const sameView = (a: View, b: View) =>
   Math.abs(a.s - b.s) < 1e-6 && Math.abs(a.tx - b.tx) < 0.01 && Math.abs(a.ty - b.ty) < 0.01;

@@ -1,6 +1,4 @@
-/** Exporting and importing sets as files. */
-import { config } from '../config';
-import { normalizeSet, slugify, type SpotSet } from './model';
+/** Handing text to the user: as a file, or on the clipboard. */
 
 export function downloadText(filename: string, text: string, type = 'application/json') {
   const blob = new Blob([text], { type: `${type};charset=utf-8` });
@@ -14,24 +12,17 @@ export function downloadText(filename: string, text: string, type = 'application
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
-export const setFilename = (set: Pick<SpotSet, 'title'>, ext = 'json') => `same-spot-${slugify(set.title) || 'set'}.${ext}`;
+/** A name for a file about something: lower case, no spaces, nothing a file system minds. */
+export const slugify = (s: string) => s
+  .normalize('NFKD')
+  .replace(/[̀-ͯ]/g, '')
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, '-')
+  .replace(/^-+|-+$/g, '')
+  .slice(0, 60);
 
-export function downloadSet(set: SpotSet) {
-  downloadText(setFilename(set), JSON.stringify(set, null, 2));
-}
-
-/** Read a set from a file the user picked. Throws InvalidSetError for anything else. */
-export async function readSetFile(file: File): Promise<SpotSet> {
-  if (file.size > 5 * 1024 * 1024) throw new Error('too-large');
-  const text = await file.text();
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch {
-    throw new Error('not-json');
-  }
-  return normalizeSet(raw, config.mediaHosts);
-}
+export const exportFilename = (item: { id: string; label: string }, ext: string) =>
+  `same-spot-${item.id}${slugify(item.label) ? `-${slugify(item.label)}` : ''}.${ext}`;
 
 export async function copyText(text: string): Promise<boolean> {
   try {

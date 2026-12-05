@@ -199,6 +199,7 @@ export async function getItems(ids: string[], lang: string, opts: RequestOptions
     else todo.push(id);
   }
   const langs = [...new Set([lang, 'en', 'mul'])];
+  const nameless = new Map<string, ItemDetails>();
   for (let i = 0; i < todo.length; i += 50) {
     const chunk = todo.slice(i, i + 50);
     const res: any = await api(config.wikidataApi, {
@@ -213,7 +214,9 @@ export async function getItems(ids: string[], lang: string, opts: RequestOptions
       if (!e || e.missing !== undefined) continue;
       // A redirected (merged) item comes back as its target: use the target's id.
       const id = typeof e.id === 'string' && ITEM_ID.test(e.id) ? e.id : asked;
-      const details: ItemDetails = { id, label: pick(e.labels, langs) || id };
+      const label = pick(e.labels, langs);
+      const details: ItemDetails = { id, label: label || id };
+      if (!label) nameless.set(id, details);
       const description = pick(e.descriptions, langs);
       if (description) details.description = description;
       const coord = firstValue(e.claims, 'P625');
@@ -233,7 +236,86 @@ export async function getItems(ids: string[], lang: string, opts: RequestOptions
       }
     }
   }
+  await nameInAnyLanguage(nameless, opts);
   return out;
+}
+
+/**
+ * Items without a name in the languages asked for get the name they have in
+ * another language: a local statue is often named in the local language only,
+ * and any name says more than a number. Without this the number stays.
+ */
+async function nameInAnyLanguage(nameless: Map<string, ItemDetails>, opts: RequestOptions) {
+  const ids = [...nameless.keys()];
+  const own = typeof navigator !== 'undefined' && Array.isArray(navigator.languages)
+    ? navigator.languages.map((code) => code.toLowerCase().split('-')[0])
+    : [];
+  for (let i = 0; i < ids.length; i += 50) {
+    let res: any;
+    try {
+      res = await api(config.wikidataApi, { action: 'wbgetentities', ids: ids.slice(i, i + 50).join('|'), props: 'labels' }, opts);
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+      return;
+    }
+    for (const e of Object.values<any>(res.entities || {})) {
+      const details = nameless.get(e?.id);
+      if (!details || !e.labels || typeof e.labels !== 'object') continue;
+      const names = Object.values<any>(e.labels).filter((l) => typeof l?.value === 'string' && l.value);
+      const name = own.map((code) => names.find((l) => l.language === code)).find(Boolean) ?? names[0];
+      if (name) details.label = name.value;
+    }
+  }
+}
+
+/** An item that has coordinates near a place. */
+export interface NearbyItem {
+  id: string;
+  at: LatLon;
+  /** Metres from the place asked about. */
+  distance: number;
+}
+
+/**
+ * Items whose coordinates are within so many metres of a place, the nearest
+ * first: Wikidata's own location search (list=geosearch, which takes a radius
+ * of 10 m to 10 km and gives at most 500 items).
+ */
+export async function itemsNear(at: LatLon, radius: number, opts: RequestOptions = {}, limit = 200): Promise<NearbyItem[]> {
+  const res: any = await api(config.wikidataApi, {
+    action: 'query',
+    list: 'geosearch',
+    gscoord: `${at.lat}|${at.lon}`,
+    gsradius: Math.round(Math.min(10_000, Math.max(10, radius))),
+    gslimit: Math.min(500, Math.max(1, limit)),
+    gsnamespace: 0,
+  }, opts);
+  const out: NearbyItem[] = [];
+  for (const r of res.query?.geosearch || []) {
+    if (typeof r?.title !== 'string' || !ITEM_ID.test(r.title) || typeof r.lat !== 'number' || typeof r.lon !== 'number') continue;
+    out.push({ id: r.title, at: { lat: round6(r.lat), lon: round6(r.lon) }, distance: typeof r.dist === 'number' ? r.dist : 0 });
+  }
+  return out.sort((a, b) => a.distance - b.distance);
+}
+
+/** "Wikimedia category": an item that stands for a category page, not for the thing itself. */
+const CATEGORY_ITEM = 'Q4167836';
+
+/**
+ * The thing an item is about, for the item a Commons category is linked to.
+ * Such an item is often one for the category page itself; its "category's
+ * main topic" (P301) is then the thing. Otherwise the item is the thing.
+ */
+export async function topicOf(id: string, opts: RequestOptions = {}): Promise<string | null> {
+  if (!ITEM_ID.test(id)) return null;
+  const res: any = await api(config.wikidataApi, { action: 'wbgetentities', ids: id, props: 'claims' }, opts);
+  const e = res.entities?.[id];
+  if (!e || e.missing !== undefined) return null;
+  const own = typeof e.id === 'string' && ITEM_ID.test(e.id) ? e.id : id;
+  const isCategory = (e.claims?.P31 ?? []).some((c: any) => c?.mainsnak?.datavalue?.value?.id === CATEGORY_ITEM);
+  const topic = firstValue(e.claims, 'P301')?.id;
+  if (typeof topic === 'string' && ITEM_ID.test(topic)) return topic;
+  return isCategory ? null : own;
 }
 
 export const itemUrl = (id: string) => `${config.wikidataWiki}${id}`;

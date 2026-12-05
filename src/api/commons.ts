@@ -8,11 +8,11 @@ import { api, queryBatch, type Params, type QueryPage, type RequestOptions } fro
 import type { FileRef, LatLon } from '../lib/model';
 import { round6, safeMediaUrl } from '../lib/model';
 
-/** A file as shown in search results: a FileRef plus display-only details. */
+/** A file as the tool shows it: a FileRef plus display-only details. */
 export interface CommonsFile extends FileRef {
   mediatype: string;
   description?: string;
-  /** Raster and vector images can be marked; audio, video and documents cannot. */
+  /** Raster and vector images can have an area drawn on them; audio, video and documents cannot. */
   supported: boolean;
 }
 
@@ -31,7 +31,7 @@ const GRID_THUMB = 330;
 
 const FILE_PROPS: Params = {
   prop: 'imageinfo|coordinates',
-  iiprop: 'url|size|mime|mediatype|sha1|timestamp|extmetadata',
+  iiprop: 'url|size|mime|mediatype|sha1|timestamp|user|extmetadata',
   iiextmetadatafilter: 'Artist|LicenseShortName|DateTimeOriginal|ImageDescription',
   iiurlwidth: GRID_THUMB,
   coprimary: 'all',
@@ -94,6 +94,7 @@ export function toCommonsFile(page: QueryPage): CommonsFile | null {
   };
   if (ii.sha1) file.sha1 = ii.sha1;
   if (ii.timestamp) file.timestamp = ii.timestamp;
+  if (typeof ii.user === 'string' && ii.user) file.user = ii.user;
   const artist = htmlToText(meta.Artist?.value, 120);
   if (artist) file.artist = artist;
   const license = htmlToText(meta.LicenseShortName?.value, 60);
@@ -105,12 +106,6 @@ export function toCommonsFile(page: QueryPage): CommonsFile | null {
   if (camera) file.camera = camera;
   if (object) file.object = object;
   return file;
-}
-
-/** Strip the display-only fields: what is stored in a set. */
-export function toFileRef(file: CommonsFile): FileRef {
-  const { mediatype: _mediatype, description: _description, supported: _supported, ...ref } = file;
-  return ref;
 }
 
 export const fileName = (title: string) => title.replace(/^File:/, '');
@@ -179,6 +174,24 @@ export async function userFiles(username: string, cont?: Params, opts: RequestOp
   return { files, next: batch.next, skipped: withoutPicture(batch.pages, files) };
 }
 
+/**
+ * A user's uploads from a moment on, forwards or backwards in time, oldest
+ * first. The moment is an ISO timestamp; a file uploaded at that very moment
+ * is included.
+ */
+export async function uploadsAround(username: string, from: string, dir: 'ascending' | 'descending', limit: number, opts: RequestOptions = {}): Promise<CommonsFile[]> {
+  const batch = await queryBatch(config.commonsApi, {
+    generator: 'allimages',
+    gaisort: 'timestamp',
+    gaidir: dir,
+    gaiuser: username,
+    gaistart: from,
+    gailimit: limit,
+    ...FILE_PROPS,
+  }, undefined, opts);
+  return toFiles(batch.pages, 'newest').reverse();
+}
+
 // ---- Categories --------------------------------------------------------------------
 
 export interface CategoryInfo {
@@ -239,6 +252,19 @@ export async function categoryDetails(category: string, opts: RequestOptions = {
     subcategories: subs.pages.map(toCategoryInfo).sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true })),
     moreSubcategories: !!subs.next,
   };
+}
+
+/** The Wikidata item a category page is linked to, if any (the page's "wikibase_item"). */
+export async function categoryItem(category: string, opts: RequestOptions = {}): Promise<string | null> {
+  const res: any = await api(config.commonsApi, {
+    action: 'query',
+    titles: category,
+    prop: 'pageprops',
+    ppprop: 'wikibase_item',
+    redirects: true,
+  }, opts);
+  const id = res.query?.pages?.[0]?.pageprops?.wikibase_item;
+  return typeof id === 'string' && /^Q[1-9]\d*$/.test(id) ? id : null;
 }
 
 // ---- Users -------------------------------------------------------------------------
@@ -345,32 +371,4 @@ export async function lookupFiles(refs: { title?: string; pageid?: number }[], o
   });
   const rank = (f: CommonsFile) => order.get(f.mid) ?? order.get(f.title) ?? Number.MAX_SAFE_INTEGER;
   return { files: [...byMid.values()].sort((a, b) => rank(a) - rank(b)), notFound };
-}
-
-/** Current details for files already in a set, keyed by M-id (missing files are absent). */
-export async function refreshFiles(mids: string[], opts: RequestOptions = {}): Promise<Map<string, CommonsFile>> {
-  const { files } = await lookupFiles(mids.map((m) => ({ pageid: Number(m.slice(1)) })), opts);
-  return new Map(files.map((f) => [f.mid, f]));
-}
-
-// ---- Structured data ------------------------------------------------------------------
-
-/** The Wikidata items each file depicts (P180), keyed by M-id. */
-export async function depictsOf(mids: string[], opts: RequestOptions = {}): Promise<Map<string, string[]>> {
-  const out = new Map<string, string[]>();
-  for (let i = 0; i < mids.length; i += 50) {
-    const chunk = mids.slice(i, i + 50);
-    const res: any = await api(config.commonsApi, { action: 'wbgetentities', ids: chunk.join('|'), props: 'claims' }, opts);
-    for (const [mid, entity] of Object.entries<any>(res.entities || {})) {
-      const statements = entity?.statements;
-      const p180 = statements && !Array.isArray(statements) ? statements.P180 : null;
-      if (!Array.isArray(p180)) continue;
-      const ids = p180
-        .filter((s: any) => s?.rank !== 'deprecated')
-        .map((s: any) => s?.mainsnak?.datavalue?.value?.id)
-        .filter((id: unknown): id is string => typeof id === 'string' && /^Q\d+$/.test(id));
-      if (ids.length) out.set(mid, [...new Set<string>(ids)]);
-    }
-  }
-  return out;
 }

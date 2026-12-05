@@ -16,14 +16,15 @@
  *   coordinates (`queryBatch` follows it);
  * - a box under 100 m² or over 400 km² is refused with the code "toobig";
  * - now and then the search answers "cirrussearch-too-busy-error"; a second
- *   try a moment later works, though not always the second or the third.
+ *   try a moment later works, though not always the second or the third
+ *   (`api` waits and asks again, for every read).
  *
  * The search is slow in a busy place (two requests a box, one box at a time,
  * as Wikimedia asks of its API's users), so answers are kept for a while: a
  * box that was just asked is not asked again.
  */
 import { config } from '../config';
-import { ApiError, queryBatch, sleep, type QueryPage, type RequestOptions } from './http';
+import { ApiError, queryBatch, type QueryPage, type RequestOptions } from './http';
 import { coordsOf } from './commons';
 import type { LatLon } from '../lib/model';
 import {
@@ -107,9 +108,8 @@ const TOO_BIG_SPLIT_AREA = 1e6;
 /** Raster and vector images, by file name: what the tool can mark. */
 const PICTURE = /\.(?:jpe?g|png|gif|tiff?|webp|svg|xcf)$/i;
 
+/** The search stayed too busy, also after the tries `api` gives it. */
 const tooBusy = (err: unknown) => err instanceof ApiError && /too-busy/.test(err.code);
-/** How long to wait before each new try when the search says it is too busy, in ms. */
-const BUSY_WAITS = [1000, 2000, 4000, 8000];
 
 /** What one box gave: its pictures with their positions, and whether there may be more than these. */
 interface Answer {
@@ -133,39 +133,32 @@ async function askBox(box: Box, opts: RequestOptions): Promise<Answer> {
   const bbox = `${n(box.north)}|${n(box.west)}|${n(box.south)}|${n(box.east)}`;
   const kept = answers.get(bbox);
   if (kept && Date.now() - kept.at < KEEP_MS) return kept;
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const batch = await queryBatch(config.commonsApi, {
-        generator: 'geosearch',
-        ggsbbox: bbox,
-        ggsnamespace: 6,
-        ggslimit: BOX_LIMIT,
-        ggsprimary: 'all',
-        prop: 'coordinates',
-        coprimary: 'all',
-        coprop: 'type',
-        colimit: 'max',
-      }, undefined, opts);
-      const files: LocatedFile[] = [];
-      for (const page of batch.pages as QueryPage[]) {
-        if (!page.pageid || page.ns !== 6 || !PICTURE.test(page.title)) continue;
-        const { camera, object } = coordsOf(page);
-        if (!camera && !object) continue;
-        files.push({ mid: `M${page.pageid}`, title: page.title, ...(camera ? { camera } : {}), ...(object ? { object } : {}) });
-      }
-      const answer: Answer = { at: Date.now(), files, full: batch.pages.length >= BOX_FULL };
-      answers.delete(bbox);
-      answers.set(bbox, answer);
-      for (const oldest of answers.keys()) {
-        if (answers.size <= KEEP_MAX) break;
-        answers.delete(oldest);
-      }
-      return answer;
-    } catch (err) {
-      if (!tooBusy(err) || attempt >= BUSY_WAITS.length) throw err;
-      await sleep(BUSY_WAITS[attempt], opts.signal);
-    }
+  const batch = await queryBatch(config.commonsApi, {
+    generator: 'geosearch',
+    ggsbbox: bbox,
+    ggsnamespace: 6,
+    ggslimit: BOX_LIMIT,
+    ggsprimary: 'all',
+    prop: 'coordinates',
+    coprimary: 'all',
+    coprop: 'type',
+    colimit: 'max',
+  }, undefined, opts);
+  const files: LocatedFile[] = [];
+  for (const page of batch.pages as QueryPage[]) {
+    if (!page.pageid || page.ns !== 6 || !PICTURE.test(page.title)) continue;
+    const { camera, object } = coordsOf(page);
+    if (!camera && !object) continue;
+    files.push({ mid: `M${page.pageid}`, title: page.title, ...(camera ? { camera } : {}), ...(object ? { object } : {}) });
   }
+  const answer: Answer = { at: Date.now(), files, full: batch.pages.length >= BOX_FULL };
+  answers.delete(bbox);
+  answers.set(bbox, answer);
+  for (const oldest of answers.keys()) {
+    if (answers.size <= KEEP_MAX) break;
+    answers.delete(oldest);
+  }
+  return answer;
 }
 
 /**

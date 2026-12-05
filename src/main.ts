@@ -6,7 +6,7 @@ import darkTokens from '@wikimedia/codex-design-tokens/dist/theme-wikimedia-ui-m
 import './styles/base.css';
 import App from './App.vue';
 import { initRouter } from './router';
-import { initStore, setSpotNamer } from './stores/sets';
+import { initWork } from './stores/work';
 import { initTheme } from './stores/ui';
 import { initAuth } from './api/auth';
 import { t } from './i18n';
@@ -18,8 +18,7 @@ dark.textContent = darkTokens.replace(/:root\s*\{/g, 'html.theme-dark {');
 document.head.appendChild(dark);
 
 initTheme();
-initStore();
-setSpotNamer((n) => t('spot-default-name', n));
+initWork();
 initRouter();
 void initAuth();
 

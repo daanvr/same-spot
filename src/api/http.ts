@@ -72,6 +72,16 @@ export async function fetchRetry(url: string, init: RequestInit, tries = 3): Pro
   throw new ApiError('network', (lastErr as Error)?.message || 'Network error');
 }
 
+/**
+ * "Not now" from the search behind a wiki, which also answers what is near a
+ * point: it had too much to do at that moment. Seen on Commons and on Wikidata
+ * in December 2026, for one of two identical requests two seconds apart; a
+ * try a moment later works, though not always the second or the third.
+ */
+const BUSY = new Set(['cirrussearch-too-busy-error', 'cirrussearch-backend-error']);
+/** How long to wait before each new try when the search says it is too busy, in ms. */
+const BUSY_WAITS = [1000, 2000, 4000, 8000];
+
 /** Call a MediaWiki action API; returns the parsed JSON body. */
 export async function api<T = any>(endpoint: string, params: Params, opts: RequestOptions = {}): Promise<T> {
   const base: Params = { format: 'json', formatversion: 2, ...params };
@@ -95,16 +105,25 @@ export async function api<T = any>(endpoint: string, params: Params, opts: Reque
     url += (url.includes('?') ? '&' : '?') + toSearchParams(base).toString();
   }
 
-  const res = await fetchRetry(url, init);
-  if (!res.ok) throw new ApiError('http', `HTTP ${res.status}`, res.status);
-  let body: any;
-  try {
-    body = await res.json();
-  } catch {
-    throw new ApiError('badjson', 'The server sent an unreadable answer');
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetchRetry(url, init);
+    if (!res.ok) throw new ApiError('http', `HTTP ${res.status}`, res.status);
+    let body: any;
+    try {
+      body = await res.json();
+    } catch {
+      throw new ApiError('badjson', 'The server sent an unreadable answer');
+    }
+    if (!body?.error) return body as T;
+    const code: string = body.error.code || 'error';
+    // A read the search had no room for just now: asking again shortly works.
+    // Writes are never repeated here; whoever saves decides that.
+    if (!opts.post && BUSY.has(code) && attempt < BUSY_WAITS.length) {
+      await sleep(BUSY_WAITS[attempt], opts.signal);
+      continue;
+    }
+    throw new ApiError(code, body.error.info || code || 'API error');
   }
-  if (body?.error) throw new ApiError(body.error.code || 'error', body.error.info || body.error.code || 'API error');
-  return body as T;
 }
 
 export interface QueryPage {

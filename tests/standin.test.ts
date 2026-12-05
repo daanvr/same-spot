@@ -357,7 +357,7 @@ describe('the stand-in on the development server', () => {
  * The tool in a browser window on the development server. Requests to the server are real;
  * Wikimedia Commons is answered here, and accepts the developer's token only.
  */
-async function openTool(standIn: StandIn, session = new FakeStorage(), address = `${standIn.origin}/#/set/abc123/mark`, name = '') {
+async function openTool(standIn: StandIn, session = new FakeStorage(), address = `${standIn.origin}/#/item/Q243`, name = '') {
   const commonsSaw: string[] = [];
   vi.stubGlobal('fetch', async (input: unknown, init: RequestInit = {}) => {
     const url = new URL(String(input), standIn.origin);
@@ -435,7 +435,7 @@ describe('signing in to the tool through the stand-in', () => {
     const back = await openTool(standIn, tab.session, callback.wentTo!);
     expect(back.tab.auth.returned).toBe(true);
     expect(back.tab.auth.username).toBe('Example');
-    expect(back.tab.page.addressBar).toEqual(['/#/set/abc123/mark']);
+    expect(back.tab.page.addressBar).toEqual(['/#/item/Q243']);
     expect(standIn.said.at(-1)).toBe('token: code traded in');
   });
 

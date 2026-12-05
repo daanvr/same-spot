@@ -1,4 +1,4 @@
-import { createSet, type FileRef, type SpotSet } from '../src/lib/model';
+import type { FileRef } from '../src/lib/model';
 
 export const HOSTS = ['upload.wikimedia.org'];
 
@@ -12,21 +12,6 @@ export const file = (n: number, extra: Partial<FileRef> = {}): FileRef => ({
   thumb: `https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Photo_${n}.jpg/330px-Photo_${n}.jpg`,
   ...extra,
 });
-
-/** Three photos and one spot: marked on the first, not visible in the second, still to do on the third. */
-export function sampleSet(): SpotSet {
-  const set = createSet('Tower');
-  set.files.push(file(1), file(2), file(3));
-  set.spots.push({
-    id: 'spot1',
-    label: 'Clock',
-    color: '#ff3366',
-    item: { id: 'Q42', label: 'Clock' },
-    geo: { lat: 52.09, lon: 5.12, radius: 15 },
-    marks: { M1: { x: 0.5, y: 0.25, r: 0.1 }, M2: { absent: true } },
-  });
-  return set;
-}
 
 /** localStorage or sessionStorage of a browser, in memory. */
 export class FakeStorage {

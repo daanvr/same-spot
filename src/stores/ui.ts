@@ -1,59 +1,100 @@
 /**
- * Interface state shared between the spot list, the photos and the map: which
- * spot is active or hovered, how the photo grid is shown, and the user's
- * preferences (kept across visits).
+ * Interface state shared between the parts of the tool: which photo the
+ * keyboard acts on, what is open, and the user's preferences (kept across
+ * visits).
  */
 import { reactive, watch } from 'vue';
 
-export type TileSize = 'fit' | 's' | 'm' | 'l';
 export type MapLayer = 'satellite' | 'streets';
 export type Theme = 'auto' | 'light' | 'dark';
+/** Which photos the gallery shows: what is still to do, what was decided about, or everything that was found. */
+export type GalleryFilter = 'todo' | 'done' | 'all';
 
 const PREFS_KEY = 'samespot:prefs';
 
+/** How high a row of photos can be set, in px. */
+export const TILE_MIN = 90;
+export const TILE_MAX = 900;
+/** The distances "near" and "in view" can be set to, in metres. */
+export const RADIUS_STEPS = [25, 50, 100, 150, 250, 500, 1000] as const;
+export const REACH_STEPS = [250, 500, 1000, 2000, 4000] as const;
+
 interface Prefs {
-  tileSize: TileSize;
-  showMap: boolean;
-  showLabels: boolean;
-  showCameras: boolean;
   mapLayer: MapLayer;
   mapLabels: boolean;
   theme: Theme;
+  /** After a decision about a photo, go on to the next one. */
   autoAdvance: boolean;
-  context: number;
-  seenIntro: boolean;
-  /** Collecting by location: which position counts ('best', 'object' or 'camera') and the radius around a point, in metres. */
-  locateMode: string;
-  locateRadius: number;
+  /** The scroll wheel zooms the photo under the pointer (otherwise it scrolls the list, and a pinch zooms). */
+  wheelZoom: boolean;
+  /** How high a row of photos is, in px. */
+  tileHeight: number;
+  showMap: boolean;
+  filter: GalleryFilter;
+  /** The sides photos are looked for from. */
+  findDepicts: boolean;
+  findNear: boolean;
+  findSight: boolean;
+  findCategory: boolean;
+  findNeighbours: boolean;
+  /** "Near": within this many metres of the item. */
+  findRadius: number;
+  /** "In view": cameras up to this many metres away. */
+  findReach: number;
+  /** A category counts with everything below it. */
+  findDeep: boolean;
+  /** Where the map for finding an item was left. */
+  startLat: number;
+  startLon: number;
+  startZoom: number;
 }
 
 const defaults: Prefs = {
-  tileSize: 'fit',
-  showMap: true,
-  showLabels: true,
-  showCameras: true,
   mapLayer: 'satellite',
   mapLabels: true,
   theme: 'auto',
   autoAdvance: true,
-  context: 3,
-  seenIntro: false,
-  locateMode: 'best',
-  locateRadius: 150,
+  wheelZoom: true,
+  tileHeight: 260,
+  showMap: true,
+  filter: 'todo',
+  findDepicts: true,
+  findNear: true,
+  findSight: false,
+  findCategory: false,
+  findNeighbours: false,
+  findRadius: 100,
+  findReach: 500,
+  findDeep: false,
+  startLat: 25,
+  startLon: 5,
+  startZoom: 2,
 };
 
+const nearest = (steps: readonly number[], n: number) =>
+  steps.reduce((best, step) => (Math.abs(step - n) < Math.abs(best - n) ? step : best), steps[0]);
+
 function loadPrefs(): Prefs {
+  const out: Prefs = { ...defaults };
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) || 'null');
     if (raw && typeof raw === 'object') {
-      const out: Prefs = { ...defaults };
       for (const k of Object.keys(defaults) as (keyof Prefs)[]) {
         if (typeof raw[k] === typeof defaults[k]) (out as any)[k] = raw[k];
       }
-      return out;
     }
   } catch { /* fall back to defaults */ }
-  return { ...defaults };
+  if (out.mapLayer !== 'streets') out.mapLayer = 'satellite';
+  if (!['auto', 'light', 'dark'].includes(out.theme)) out.theme = 'auto';
+  if (out.filter !== 'all' && out.filter !== 'done') out.filter = 'todo';
+  out.tileHeight = Number.isFinite(out.tileHeight) ? Math.min(TILE_MAX, Math.max(TILE_MIN, Math.round(out.tileHeight))) : defaults.tileHeight;
+  out.findRadius = nearest(RADIUS_STEPS, Number.isFinite(out.findRadius) ? out.findRadius : defaults.findRadius);
+  out.findReach = nearest(REACH_STEPS, Number.isFinite(out.findReach) ? out.findReach : defaults.findReach);
+  const within = (n: number, lo: number, hi: number, otherwise: number) => (Number.isFinite(n) && n >= lo && n <= hi ? n : otherwise);
+  out.startLat = within(out.startLat, -85, 85, defaults.startLat);
+  out.startLon = within(out.startLon, -180, 180, defaults.startLon);
+  out.startZoom = within(out.startZoom, 1, 20, defaults.startZoom);
+  return out;
 }
 
 export const prefs = reactive<Prefs>(loadPrefs());
@@ -62,45 +103,30 @@ watch(prefs, (p) => {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* storage unavailable */ }
 }, { deep: true });
 
+export type DialogName = 'export' | 'shortcuts' | 'publish' | 'signin' | 'about';
+
 export const ui = reactive({
-  /** The spot being worked on: clicks on photos place it. */
-  activeSpotId: null as string | null,
-  /** The spot under the pointer anywhere (list, photo, map): highlighted everywhere. */
-  hoverSpotId: null as string | null,
-  /** The file under the pointer (photo tile or camera marker on the map). */
+  /** The photo the keyboard acts on. */
+  current: null as string | null,
+  /** The photo under the pointer on the map (as a dot): shown ringed in the gallery, and the other way round. */
   hoverMid: null as string | null,
-  /** File shown enlarged, or null for the grid. */
-  focusMid: null as string | null,
-  /** All photos zoomed in on the active spot. */
-  closeUp: false,
-  /** The next click on the map sets the active spot's location. */
-  geoArmed: false,
-  /** Ask the map to show this spot (bumped to re-trigger). */
-  mapFocus: { spotId: null as string | null, tick: 0 },
-  /** Ask the photo viewers to reset their view (bumped to trigger). */
-  resetViewsTick: 0,
-  /** Spot whose name field should take focus (after creating it). */
-  renameSpotId: null as string | null,
-  /** A place to show the located photos around, for the Collect step to take up (once). */
-  near: null as null | { lat: number; lon: number; radius: number },
-  /** Dialogs. */
-  dialog: null as null | 'export' | 'shortcuts' | 'save' | 'signin' | 'openRemote' | 'about' | 'details',
+  /** The current photo fills the window. */
+  fullscreen: false,
+  /** Asks the photo that is current to zoom in or out, or to show all of itself again (bumped to trigger). */
+  viewCmd: { cmd: 'reset' as 'in' | 'out' | 'reset', tick: 0 },
+  /** Asks the gallery to bring a photo into view (bumped to trigger). */
+  reveal: { mid: '', tick: 0 },
+  dialog: null as DialogName | null,
 });
 
-export function setActiveSpot(id: string | null) {
-  ui.activeSpotId = id;
-  if (!id) {
-    ui.closeUp = false;
-    ui.geoArmed = false;
-  }
+export function viewCommand(cmd: 'in' | 'out' | 'reset') {
+  ui.viewCmd = { cmd, tick: ui.viewCmd.tick + 1 };
 }
 
-/** How far around a spot to look for photos: the usual radius, or wider for a spot that is itself large. */
-export const radiusAround = (spotRadius: number) => Math.max(prefs.locateRadius, 2 * (spotRadius || 0));
-
-export function showOnMap(spotId: string) {
-  prefs.showMap = true;
-  ui.mapFocus = { spotId, tick: ui.mapFocus.tick + 1 };
+/** Make a photo the current one and bring it into view. */
+export function revealPhoto(mid: string) {
+  ui.current = mid;
+  ui.reveal = { mid, tick: ui.reveal.tick + 1 };
 }
 
 // ---- Theme ----------------------------------------------------------------------------

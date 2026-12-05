@@ -1,16 +1,12 @@
 <script setup lang="ts">
-/** Every app-level dialog, mounted once. They open through `ui.dialog` and `sync.conflict`. */
+/** Every app-level dialog, mounted once. They open through `ui.dialog`. */
 import ExportDialog from './dialogs/ExportDialog.vue';
-import OpenRemoteDialog from './dialogs/OpenRemoteDialog.vue';
-import ConflictDialog from './dialogs/ConflictDialog.vue';
+import PublishDialog from './dialogs/PublishDialog.vue';
 import InfoDialogs from './dialogs/InfoDialogs.vue';
-import SetDetailsDialog from './dialogs/SetDetailsDialog.vue';
 </script>
 
 <template>
   <ExportDialog />
-  <OpenRemoteDialog />
-  <ConflictDialog />
+  <PublishDialog />
   <InfoDialogs />
-  <SetDetailsDialog />
 </template>

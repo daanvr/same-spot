@@ -41,3 +41,20 @@ button { font-family: inherit; }
 .cdx-button .cdx-icon { color: inherit; }
 
 ::selection { background: var(--background-color-progressive-subtle--active, #b6d4fb); }
+
+/* A name over a dot on a map (Leaflet makes these outside any component). */
+.leaflet-tooltip.wm-tip {
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 2px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.82);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: none;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.leaflet-tooltip.wm-tip::before { display: none; }

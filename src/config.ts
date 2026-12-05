@@ -22,14 +22,11 @@ export const config = Object.freeze({
    * OAuth 2.0 public client (authorization code + PKCE), registered on
    * Meta-Wiki with callback <toolUrl>callback.html — see README, "Sign-in
    * setup". While this is empty, sign-in is shown as "not configured" and the
-   * tool works with browser storage and file export only.
+   * tool works with browser storage and exports only.
    */
   oauthClientId: '',
   oauthAuthorize: 'https://meta.wikimedia.org/w/rest.php/oauth2/authorize',
   oauthToken: 'https://meta.wikimedia.org/w/rest.php/oauth2/access_token',
-
-  /** Sets are saved on Commons as  User:<name>/<storageRoot>/<slug>. */
-  storageRoot: 'Same Spot',
 
   /**
    * Thumbnail widths Wikimedia serves (anything else is rejected with HTTP
@@ -39,11 +36,18 @@ export const config = Object.freeze({
   /** Originals above this pixel count are not loaded at full size in the viewer. */
   maxOriginalPixels: 45_000_000,
 
-  /** Hosts image/file URLs may point at (URLs from stored sets are untrusted). */
+  /** Hosts image/file URLs may point at. */
   mediaHosts: ['upload.wikimedia.org', 'thumb.wikimedia.org'] as readonly string[],
 
-  searchPageSize: 40,
-  maxFilesPerSet: 60,
+  /** Files asked for per request, and how many a source loads by itself before it waits to be asked for more. */
+  searchPageSize: 50,
+  sourceFirstLoad: 150,
+  /** How many photos the gallery starts with, and how many it adds when its end comes into view. */
+  galleryStep: 60,
+  /** Pause between two edits on Commons, in ms. */
+  editPause: 1000,
+  /** For "in view": at most this many photos are asked which way their camera looked. */
+  headingScanMax: 400,
 
   /**
    * Finding photos by their location (src/api/located.ts). One search asks the

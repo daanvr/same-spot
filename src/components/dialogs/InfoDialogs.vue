@@ -1,11 +1,8 @@
 <script setup lang="ts">
-/** The small explanatory dialogs: keyboard shortcuts, about, and "sign-in is not set up here". */
-import { computed, ref, watch } from 'vue';
+/** The small explanatory dialogs: keyboard shortcuts, about, and "logging in is not set up here". */
+import { computed } from 'vue';
 import { CdxDialog } from '@wikimedia/codex';
-import { downloadSet } from '@/lib/files';
 import { config } from '@/config';
-import { route } from '@/router';
-import { store } from '@/stores/sets';
 import { ui } from '@/stores/ui';
 import { t } from '@/i18n';
 
@@ -15,17 +12,7 @@ const dialog = (name: typeof ui.dialog) => computed({
 });
 const shortcutsOpen = dialog('shortcuts');
 const aboutOpen = dialog('about');
-
-// Logging in is not set up on this site: said in the words of what the user asked for, saving or logging in.
-type Wanted = 'save' | 'signin';
-const isWanted = (name: typeof ui.dialog): name is Wanted => name === 'save' || name === 'signin';
-/** Kept while the dialog closes, so that its words do not change on the way out. */
-const wanted = ref<Wanted>('save');
-watch(() => ui.dialog, (name) => { if (isWanted(name)) wanted.value = name; }, { immediate: true });
-const saveOpen = computed({
-  get: () => isWanted(ui.dialog),
-  set: (v: boolean) => { if (!v && isWanted(ui.dialog)) ui.dialog = null; },
-});
+const signinOpen = dialog('signin');
 
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const mod = mac ? '⌘' : 'Ctrl';
@@ -33,43 +20,33 @@ const mod = mac ? '⌘' : 'Ctrl';
 interface Shortcut { keys: string[][]; text: string }
 const groups = computed<{ title: string; items: Shortcut[] }[]>(() => [
   {
-    title: t('shortcuts-group-photo'),
+    title: t('shortcuts-group-pointer'),
     items: [
-      { keys: [[t('key-click')]], text: t('shortcut-click') },
-      { keys: [[t('key-drag')]], text: t('shortcut-drag') },
+      { keys: [[t('key-drag')]], text: t('shortcut-draw') },
+      { keys: [[t('key-drag-area')]], text: t('shortcut-move') },
+      { keys: [[t('key-drag-edge')]], text: t('shortcut-resize') },
       { keys: [[t('key-scroll')]], text: t('shortcut-scroll') },
-      { keys: [['←', '↑', '→', '↓']], text: t('shortcut-arrows') },
-      { keys: [['['], [']']], text: t('shortcut-radius') },
-      { keys: [['Enter']], text: t('shortcut-enter') },
-      { keys: [['X']], text: t('shortcut-absent') },
-      { keys: [['Delete']], text: t('shortcut-delete') },
-      { keys: [['+'], ['−'], ['0']], text: t('shortcut-zoom') },
+      { keys: [['⇧', t('key-drag')]], text: t('shortcut-pan') },
+      { keys: [[t('key-double-click')]], text: t('shortcut-open') },
     ],
   },
   {
-    title: t('shortcuts-group-general'),
+    title: t('shortcuts-group-keys'),
     items: [
-      { keys: [['N']], text: t('shortcut-new') },
-      { keys: [['1'], ['9']], text: t('shortcut-select') },
-      { keys: [['Esc']], text: t('shortcut-esc') },
-      { keys: [['Z']], text: t('shortcut-closeup') },
-      { keys: [['F']], text: t('shortcut-enlarge') },
-      { keys: [[','], ['.']], text: t('shortcut-prevnext') },
-      { keys: [['M']], text: t('shortcut-map') },
-      { keys: [['L']], text: t('shortcut-labels') },
+      { keys: [['←', '→', '↑', '↓']], text: t('shortcut-arrows') },
+      { keys: [['A', 'D', 'W', 'S']], text: t('shortcut-wasd') },
+      { keys: [[t('key-space')]], text: t('shortcut-full') },
+      { keys: [['E']], text: t('shortcut-whole') },
+      { keys: [['Q']], text: t('shortcut-none') },
+      { keys: [['⌫']], text: t('shortcut-clear') },
       { keys: [[mod, 'Z']], text: t('undo') },
-      { keys: [[mod, '⇧', 'Z']], text: t('redo') },
+      { keys: [['+'], ['−'], ['0']], text: t('shortcut-zoom') },
+      { keys: [['M']], text: t('shortcut-map') },
+      { keys: [['Esc']], text: t('shortcut-esc') },
       { keys: [['?']], text: t('shortcut-help') },
     ],
   },
 ]);
-
-/** The set the user is working in: on the overview there is none to offer as a file. */
-const current = computed(() => (store.set && (route.name === 'collect' || route.name === 'mark') ? store.set : null));
-function downloadCurrent() {
-  if (current.value) downloadSet(current.value);
-  saveOpen.value = false;
-}
 </script>
 
 <template>
@@ -107,28 +84,26 @@ function downloadCurrent() {
   >
     <div class="about">
       <p>{{ t('about-what') }}</p>
-      <h3>{{ t('about-format-title') }}</h3>
-      <p>{{ t('about-format') }}</p>
+      <h3>{{ t('about-writes-title') }}</h3>
+      <p>{{ t('about-writes') }}</p>
+      <h3>{{ t('about-finding-title') }}</h3>
+      <p>{{ t('about-finding') }}</p>
       <h3>{{ t('about-data-title') }}</h3>
       <p>{{ t('about-data') }}</p>
       <h3>{{ t('about-third-title') }}</h3>
       <p>{{ t('about-third') }}</p>
-      <h3>{{ t('about-credits-title') }}</h3>
-      <p>{{ t('about-credits') }}</p>
       <p><a :href="config.repoUrl" target="_blank" rel="noopener">{{ t('about-source') }}</a></p>
     </div>
   </cdx-dialog>
 
   <cdx-dialog
-    v-model:open="saveOpen"
-    :title="wanted === 'signin' ? t('signin-info-title') : t('save-info-title')"
-    :primary-action="current ? { label: t('menu-download'), actionType: 'progressive' } : undefined"
+    v-model:open="signinOpen"
+    :title="t('signin-info-title')"
     :default-action="{ label: t('close') }"
-    @primary="downloadCurrent"
-    @default="saveOpen = false"
+    @default="signinOpen = false"
   >
-    <p>{{ wanted === 'signin' ? t('signin-info-text') : t('save-info-text') }}</p>
-    <p>{{ wanted === 'signin' ? t('signin-info-meanwhile') : t('save-info-meanwhile') }}</p>
+    <p>{{ t('signin-info-text') }}</p>
+    <p>{{ t('signin-info-meanwhile') }}</p>
   </cdx-dialog>
 </template>
 

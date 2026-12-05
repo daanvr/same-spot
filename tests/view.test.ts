@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  clampView, fitScale, fitView, lerpView, markView, maxScale, sameView, toImage, toScreen, zoomAt,
+  clampView, fitScale, fitView, lerpView, maxScale, sameView, toImage, toScreen, zoomAt,
 } from '../src/lib/view';
 import { pickImage, resolutionCapped, thumbUrl } from '../src/lib/thumbs';
 
@@ -42,25 +42,6 @@ describe('viewer maths', () => {
   it('does not let the image be dragged off screen', () => {
     expect(clampView({ s: 1, tx: 500, ty: 500 }, img, box)).toEqual({ s: 1, tx: 0, ty: 0 });
     expect(clampView({ s: 1, tx: -9999, ty: -9999 }, img, box)).toEqual({ s: 1, tx: -3200, ty: -2200 });
-  });
-
-  it('centres a close-up on the mark, with room around it', () => {
-    const wide = { w: 800, h: 600 };
-    const v = markView(img, wide, { x: 0.5, y: 0.5, r: 0.05 }, 3);
-    expect(toScreen(v, 2000, 1500)).toEqual({ x: 400, y: 300 });
-    // A 200 px radius drawn at a third of half the box height.
-    expect(200 * v.s).toBeCloseTo(100, 9);
-  });
-
-  it('shows an exact point with a sensible amount of surroundings', () => {
-    const v = markView(img, { w: 800, h: 600 }, { x: 0.5, y: 0.5, r: 0 }, 3);
-    expect(v.s).toBeCloseTo(1.25, 9);
-  });
-
-  it('keeps a close-up near the edge inside the image', () => {
-    const v = markView(img, { w: 800, h: 600 }, { x: 0, y: 0, r: 0.05 }, 3);
-    expect(v.tx).toBe(0);
-    expect(v.ty).toBe(0);
   });
 
   it('animates between two views', () => {
