@@ -104,9 +104,15 @@ export async function loadSignIn(page: Page, session: FakeStorage, { routerFirst
 }
 export type Tab = Awaited<ReturnType<typeof loadSignIn>>;
 
-/** Wait for work that does not run on timers (hashing, promises, requests). */
-export async function until(done: () => boolean) {
-  for (let i = 0; i < 500 && !done(); i++) await new Promise((resolve) => setImmediate(resolve));
+/**
+ * Wait for work that does not run on timers (hashing, promises, requests). How long that takes
+ * depends on the machine, so the limit is one of time, not of turns of the event loop; it is read
+ * from a clock and waited for in a way that no test replaces with a fake. The limit is shorter
+ * than the one a test gets as a whole, so that what fails is this expectation.
+ */
+export async function until(done: () => boolean, within = 4000) {
+  const giveUp = performance.now() + within;
+  while (!done() && performance.now() < giveUp) await new Promise((resolve) => setImmediate(resolve));
   expect(done()).toBe(true);
 }
 
