@@ -266,7 +266,8 @@ onBeforeUnmount(() => {
 .mark__guide--done > :deep(.cdx-icon) { color: var(--color-success); }
 .mark__guide-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px var(--border-color-base); }
 
-.mark__tools { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-inline-start: auto; }
+/* Where the tools do not fit a line by themselves (a narrow column, longer words), they take two. */
+.mark__tools { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; margin-inline-start: auto; }
 .mark__tools :deep(.cdx-button) { white-space: nowrap; }
 .mark__tool--on { background-color: var(--background-color-progressive-subtle) !important; border-color: var(--border-color-progressive) !important; color: var(--color-progressive) !important; }
 .mark__tool--on :deep(.cdx-icon) { color: var(--color-progressive); }

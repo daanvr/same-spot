@@ -459,6 +459,8 @@ watch(() => activeSpot.value?.geo, (geo, before) => {
 .map--armed :deep(.leaflet-interactive) { cursor: crosshair; }
 
 .map__search { position: absolute; top: 10px; left: 54px; right: 10px; max-width: 260px; z-index: 500; }
+/* Codex gives a text field 256px at least; a narrow map has less. */
+.map__search :deep(.cdx-text-input) { min-width: 0; }
 .map__tools {
   position: absolute;
   right: 10px;
