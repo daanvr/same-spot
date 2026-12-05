@@ -80,6 +80,9 @@ class Wikimedia {
     return { access: `access-${n}`, refresh: withRefreshToken ? `refresh-${n}` : null, expires };
   }
 
+  /** Out of reach: no connection ('offline') or a server that fails ('failing'). */
+  commonsIs: 'up' | 'offline' | 'failing' | 'unauthorized' = 'up';
+  tokenEndpointIs: 'up' | 'offline' | 'failing' = 'up';
   /** Requests that would wait for ever if the server never answered. */
   withoutTimeLimit: string[] = [];
   /** A slow token endpoint: it answers once this is settled. */
@@ -92,9 +95,16 @@ class Wikimedia {
     if (!(init.signal instanceof AbortSignal)) this.withoutTimeLimit.push(url);
     if (url === this.tokenEndpoint) {
       await this.tokenAnswersAfter;
+      if (this.tokenEndpointIs === 'offline') throw new TypeError('Failed to fetch');
+      if (this.tokenEndpointIs === 'failing') return new Response('<h1>Service unavailable</h1>', { status: 503 });
       return this.token(init);
     }
-    if (url.startsWith(COMMONS)) return this.whoAmI(init);
+    if (url.startsWith(COMMONS)) {
+      if (this.commonsIs === 'offline') throw new TypeError('Failed to fetch');
+      if (this.commonsIs === 'failing') return new Response('<h1>Service unavailable</h1>', { status: 503 });
+      if (this.commonsIs === 'unauthorized') return new Response('', { status: 401 });
+      return this.whoAmI(init);
+    }
     return new Response('Not found', { status: 404 });
   };
 
@@ -163,6 +173,20 @@ const callbackMessage = (data: object, origin = new URL(SITE).origin) => ({ orig
 
 const storedSession = () => JSON.parse(local.getItem(SESSION_KEY) ?? 'null');
 
+/** Let the waiting between retries pass at once; answers with what the work ends in. */
+async function withoutTheWait<T>(work: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  let done = false;
+  const result = work().finally(() => { done = true; });
+  result.catch(() => {});
+  while (!done) {
+    await vi.advanceTimersByTimeAsync(2000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  vi.useRealTimers();
+  return result;
+}
+
 beforeEach(() => {
   wikimedia = new Wikimedia();
   local = new FakeStorage();
@@ -186,6 +210,16 @@ describe('before an OAuth client is registered', () => {
     expect(tab.page.popups).toHaveLength(0);
     expect(tab.auth.ready).toBe(true);
     expect(await tab.getToken()).toBeNull();
+  });
+
+  it('takes a code out of the address and says nothing: there is no login to speak of', async () => {
+    clientInConfig = '';
+    const tab = await load(makePage(`${SITE}?code=x&state=y#/set/abc123/mark`));
+    expect(tab.page.location.href).toBe(`${SITE}#/set/abc123/mark`);
+    expect(tab.route).toMatchObject({ name: 'mark', setId: 'abc123' });
+    expect(tab.auth.returned).toBe(false);
+    expect(tab.auth.error).toBeNull();
+    expect(wikimedia.requested).toEqual([]);
   });
 
   it('never asks a public site for the developer\'s local token file', async () => {
@@ -498,6 +532,33 @@ describe('logging in with the whole page, when popups are blocked', () => {
     }
   });
 
+  it('offers "Log in" again when the user comes back with the Back button', async () => {
+    const { tab } = await leaveForMeta();
+    expect(tab.auth.busy).toBe(true);
+    await tab.page.receive('pageshow', { persisted: false }); // the first showing of a page: nothing to it
+    expect(tab.auth.busy).toBe(true);
+
+    await tab.page.receive('pageshow', { persisted: true }); // the page as it was left, shown again
+    expect(tab.auth.busy).toBe(false);
+    expect(tab.auth.error).toBeNull();
+    expect(tab.session.getItem(PKCE_KEY)).toBeNull();
+
+    // And logging in works again.
+    const before = tab.page.wentTo.length;
+    void tab.login();
+    await until(() => tab.page.wentTo.length > before);
+  });
+
+  it('does not take a sign-in window for the Back button', async () => {
+    const tab = await load();
+    const { outcome, request } = await startLogin(tab);
+    await tab.page.receive('pageshow', { persisted: true });
+    expect(tab.auth.busy).toBe(true);
+    const { code, state } = wikimedia.allow(request.href);
+    await tab.page.receive('message', callbackMessage({ type: 'same-spot-oauth', code, state }));
+    expect(await outcome).toBe(true);
+  });
+
   it('comes back to the overview when that is where the user left', async () => {
     const before = makePage(SITE);
     before.popupsBlocked = true;
@@ -633,6 +694,65 @@ describe('staying logged in', () => {
     expect(storedSession()).toBeNull();
     expect(wikimedia.bearers).toEqual([]);
     expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it('stays logged in when Commons cannot be reached, and catches up when the connection is back', async () => {
+    for (const trouble of ['offline', 'failing'] as const) {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      local.setItem(SESSION_KEY, JSON.stringify(wikimedia.earlierSession(Date.now() + HOUR)));
+      wikimedia.commonsIs = trouble;
+      const tab = await withoutTheWait(() => load());
+      expect(tab.auth.username, trouble).toBeNull(); // nobody to ask who this is
+      expect(tab.auth.error).toBeTruthy();
+      expect(storedSession(), trouble).not.toBeNull(); // but the login is not thrown away
+
+      wikimedia.commonsIs = 'up';
+      await tab.page.receive('online', {});
+      await until(() => tab.auth.username === 'Example');
+      expect(tab.auth.error).toBeNull();
+      warn.mockRestore();
+    }
+  });
+
+  it('forgets a session that Commons answers "not authorised" to', async () => {
+    local.setItem(SESSION_KEY, JSON.stringify(wikimedia.earlierSession(Date.now() + HOUR)));
+    wikimedia.commonsIs = 'unauthorized';
+    const tab = await load();
+    expect(tab.auth.username).toBeNull();
+    expect(storedSession()).toBeNull();
+  });
+
+  it('keeps the session when the token cannot be renewed for lack of an answer', async () => {
+    for (const trouble of ['offline', 'failing'] as const) {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const session = wikimedia.earlierSession(Date.now() - HOUR);
+      local.setItem(SESSION_KEY, JSON.stringify(session));
+      wikimedia.tokenEndpointIs = trouble;
+      const tab = await load();
+      expect(tab.auth.username, trouble).toBeNull();
+      expect(await tab.getToken()).toBeNull();
+      expect(storedSession(), trouble).toEqual(session); // refresh token and all
+      expect(wikimedia.bearers).toEqual([]);
+      expect(warn).toHaveBeenCalled();
+
+      wikimedia.tokenEndpointIs = 'up';
+      await tab.page.receive('online', {});
+      await until(() => tab.auth.username === 'Example');
+      expect(storedSession().refresh).not.toBe(session.refresh);
+      wikimedia.bearers = [];
+      warn.mockRestore();
+    }
+  });
+
+  it('does not ask again when the connection is back and all is well', async () => {
+    const tab = await loggedIn();
+    const asked = wikimedia.requested.length;
+    await tab.page.receive('online', {});
+    expect(wikimedia.requested).toHaveLength(asked);
+    const stranger = await load(makePage(), new FakeStorage());
+    stranger.logout();
+    await stranger.page.receive('online', {});
+    expect(stranger.auth.username).toBeNull();
   });
 
   it('logs out when an expired session has no refresh token', async () => {

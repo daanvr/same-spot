@@ -105,7 +105,10 @@ async function openTab() {
   const page = await browser.newPage();
   await page.evaluateOnNewDocument(answerWhoAmI);
   page.on('pageerror', (err) => complaints.push(`error in the page: ${err.message}`));
-  page.on('console', (msg) => { if (msg.type() === 'error') complaints.push(`console: ${msg.text().slice(0, 200)}`); });
+  page.on('console', (msg) => {
+    // The development server's own live-reload socket closes when a page is set aside: not the tool's.
+    if (msg.type() === 'error' && !/^WebSocket connection to 'ws:/.test(msg.text())) complaints.push(`console: ${msg.text().slice(0, 200)}`);
+  });
   return page;
 }
 
@@ -218,6 +221,11 @@ try {
   part('The whole page, when popups are blocked');
   await leaveForSignIn(page);
   check('the page itself goes to the authorize page', new URL(page.url()).pathname === '/__standin/oauth2/authorize');
+  await page.goBack();
+  check('the Back button: the tool is there again, and "Log in" can be pressed',
+    await until(() => page.evaluate((s) => !!document.querySelector('.collect') && document.querySelector(s)?.disabled === false, LOGIN)));
+
+  await leaveForSignIn(page);
   await Promise.all([page.waitForFunction(() => document.querySelector('.collect')), page.click('button[value="cancel"]')]);
   check('Cancel: back where the user was, with a clean address', page.url() === `${ORIGIN}/${place}`, page.url());
   check('Cancel: the tool says so', await says(page, 'Logging in was cancelled.'));

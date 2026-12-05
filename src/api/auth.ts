@@ -19,7 +19,7 @@
  */
 import { computed, reactive } from 'vue';
 import { config } from '../config';
-import { api } from './http';
+import { api, ApiError } from './http';
 import { loadDevOverride } from './devOverride';
 
 interface Session {
@@ -118,11 +118,16 @@ function readStash(): Stash | null {
 const redirectUri = () => new URL('callback.html', location.href.split(/[?#]/)[0]).href;
 
 // ---- Token exchange & refresh ---------------------------------------------------
+/** The authorization server answered, and the answer was no. */
+class Refused extends Error {}
+
 async function tokenRequest(params: Record<string, string>): Promise<string> {
   const r = await fetch(tokenUrl, { method: 'POST', body: new URLSearchParams(params), signal: AbortSignal.timeout(ANSWER_WITHIN) });
   const j = await r.json().catch(() => null);
   if (!r.ok || !j?.access_token) {
-    throw new Error(j?.error_description || j?.message || j?.error || `Token request failed (HTTP ${r.status})`);
+    const message = j?.error_description || j?.message || j?.error || `Token request failed (HTTP ${r.status})`;
+    // A 4xx is the server saying no. Anything else is the server not managing to answer.
+    throw r.status >= 400 && r.status < 500 ? new Refused(message) : new Error(message);
   }
   storeSession({
     access: j.access_token,
@@ -154,9 +159,13 @@ function refresh(): Promise<string | null> {
       return await tokenRequest({ grant_type: 'refresh_token', refresh_token: session!.refresh!, client_id: clientId });
     } catch (err) {
       console.warn('OAuth refresh failed:', err);
-      storeSession(null);
-      auth.username = null;
-      auth.rights = [];
+      // Only "no" ends the session. Without an answer (no connection, a timeout, a server
+      // error) it is kept: the next try may well work.
+      if (err instanceof Refused) {
+        storeSession(null);
+        auth.username = null;
+        auth.rights = [];
+      }
       return null;
     } finally {
       refreshing = null;
@@ -192,8 +201,17 @@ async function fetchIdentity(): Promise<void> {
     auth.username = null;
     auth.rights = [];
     auth.error = (err as Error).message;
-    if (!overrideToken) storeSession(null);
+    // Forget the session when Commons said no to it, not when Commons could not be asked.
+    if (!overrideToken && saidNo(err)) storeSession(null);
   }
+}
+
+/** Did Commons answer and refuse the token? As opposed to: no connection, a timeout, a server error. */
+function saidNo(err: unknown): boolean {
+  if ((err as Error)?.message === ('rejected' satisfies AuthProblem)) return true;
+  if (!(err instanceof ApiError)) return false;
+  if (err.code === 'http') return err.status === 401 || err.status === 403;
+  return err.code.startsWith('mwoauth-');
 }
 
 /** What a full-page sign-in came back with. */
@@ -330,8 +348,20 @@ export async function initAuth(): Promise<void> {
     if (pending && auth.username) settleLogin(true);
   });
 
+  // Back online: check a session that could not be checked without a connection.
+  window.addEventListener('online', () => {
+    if ((overrideToken || session) && !auth.username) void fetchIdentity();
+  });
+
+  // Back from the authorization server with the browser's Back button, to this page as it was
+  // left: the attempt that took the whole page there is over.
+  window.addEventListener('pageshow', (ev) => {
+    if ((ev as PageTransitionEvent).persisted && pending && !pending.popup) settleLogin(false);
+  });
+
   // Full-page route: back from callback.html with a code, or with the reason there is none.
-  if (back) {
+  // (Where no login is offered there is nothing to tell: the address was cleaned, that is all.)
+  if (back && clientId) {
     auth.returned = true;
     let problem: string | null = null;
     if ('refused' in back) {

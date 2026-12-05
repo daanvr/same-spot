@@ -136,8 +136,9 @@ browser: there is no client secret and no backend.
 tool. When the browser blocks that window, the whole page goes to Wikimedia instead and
 comes back to where you were. The tool keeps the session in this browser until you log out,
 renews it in the background, and follows other tabs: log out in one and all are logged out.
-If logging in does not work, the tool says why (cancelled, could not be verified, not
-accepted, or what the server answered).
+A lost connection does not end the session; only Wikimedia saying no does. If logging in
+does not work, the tool says why (cancelled, could not be verified, not accepted, or what
+the server answered).
 
 > **Status:** the OAuth client for the public site has not been registered yet, so on
 > <https://daanvr.github.io/same-spot/> *Save to Commons* and *Log in* explain that this is
