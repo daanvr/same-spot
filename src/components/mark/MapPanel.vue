@@ -15,9 +15,10 @@ import WikidataLookup from '../WikidataLookup.vue';
 import { getItems, type ItemSuggestion } from '@/api/wikidata';
 import { fileName } from '@/api/commons';
 import { destination, distanceM } from '@/lib/geo';
+import { applyBaseLayers, createBaseLayers, LEAFLET_PREFIX, nameZoomButtons as nameZoom, type BaseLayers } from '@/lib/mapLayers';
 import { round6 } from '@/lib/model';
 import { getSpot, store, updateSpot } from '@/stores/sets';
-import { prefs, setActiveSpot, ui, type MapLayer } from '@/stores/ui';
+import { prefs, setActiveSpot, ui } from '@/stores/ui';
 import { locale, t } from '@/i18n';
 
 const props = defineProps<{ readonly?: boolean }>();
@@ -26,8 +27,7 @@ const el = ref<HTMLElement | null>(null);
 const toast = useToast();
 let map: L.Map | null = null;
 let observer: ResizeObserver | null = null;
-const bases: Partial<Record<MapLayer, L.TileLayer>> = {};
-let labelLayers: L.TileLayer[] = [];
+let layers: BaseLayers | null = null;
 
 interface SpotLayers {
   marker: L.Marker;
@@ -49,8 +49,6 @@ const layerButtons = computed<ButtonGroupItem[]>(() => [
   { value: 'streets', label: t('map-layer-streets') },
 ]);
 
-const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services';
-
 /** Tooltip content as a text-only element: names come from users and wiki pages. */
 function textNode(text: string): HTMLElement {
   const span = document.createElement('span');
@@ -59,16 +57,7 @@ function textNode(text: string): HTMLElement {
 }
 
 function applyLayers() {
-  if (!map) return;
-  for (const [name, layer] of Object.entries(bases)) {
-    if (name === prefs.mapLayer) layer.addTo(map);
-    else layer.remove();
-  }
-  const showLabels = prefs.mapLayer === 'satellite' && prefs.mapLabels;
-  for (const layer of labelLayers) {
-    if (showLabels) layer.addTo(map);
-    else layer.remove();
-  }
+  if (map && layers) applyBaseLayers(map, layers, prefs.mapLayer, prefs.mapLabels);
 }
 
 // ---- Spot pins ----------------------------------------------------------------------------
@@ -345,34 +334,14 @@ function onMapClick(e: L.LeafletMouseEvent) {
 
 /** Leaflet's own zoom buttons, named in the interface language. */
 function nameZoomButtons() {
-  const box = map?.zoomControl?.getContainer();
-  if (!box) return;
-  for (const [selector, text] of [['.leaflet-control-zoom-in', t('zoom-in')], ['.leaflet-control-zoom-out', t('zoom-out')]]) {
-    const button = box.querySelector<HTMLElement>(selector);
-    if (!button) continue;
-    button.title = text;
-    button.setAttribute('aria-label', text);
-  }
+  if (map) nameZoom(map, t('zoom-in'), t('zoom-out'));
 }
 
 onMounted(() => {
   map = L.map(el.value!, { zoomControl: true, attributionControl: true, worldCopyJump: true, zoomSnap: 0.5 });
   nameZoomButtons();
-  map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
-  bases.satellite = L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, {
-    maxNativeZoom: 19,
-    maxZoom: 21,
-    attribution: 'Imagery © <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>, Maxar, Earthstar Geographics',
-  });
-  bases.streets = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxNativeZoom: 19,
-    maxZoom: 21,
-    attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
-  });
-  labelLayers = [
-    L.tileLayer(`${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 19, maxZoom: 21, zIndex: 2, opacity: 0.9 }),
-    L.tileLayer(`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 19, maxZoom: 21, zIndex: 3 }),
-  ];
+  map.attributionControl.setPrefix(LEAFLET_PREFIX);
+  layers = createBaseLayers();
   group.addTo(map);
   map.on('click', onMapClick);
   map.on('zoomend', arrangeTips);
