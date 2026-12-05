@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="robots" content="noindex" />
+  <title>Signing in… – Same Spot</title>
+  <style>
+    body { margin: 0; background: #f8f9fa; color: #54595d; font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    p { padding: 24px; }
+  </style>
+</head>
+<body>
+  <p>Completing sign-in…</p>
+  <!-- OAuth 2.0 redirect target. Normally this is a popup: hand the code to
+       the window that opened it and close. Without an opener (popup blocked,
+       so the whole page went through the sign-in) forward the code to the app
+       itself; src/api/auth.ts completes the exchange either way. -->
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var code = q.get('code'), state = q.get('state');
+      var err = q.get('error_description') || q.get('error');
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage(
+          code
+            ? { type: 'same-spot-oauth', code: code, state: state }
+            : { type: 'same-spot-oauth-error', message: err || 'Authorization was cancelled' },
+          location.origin
+        );
+        window.close();
+      } else {
+        location.replace('./' + (code
+          ? '?code=' + encodeURIComponent(code) + '&state=' + encodeURIComponent(state)
+          : ''));
+      }
+    })();
+  </script>
+</body>
+</html>

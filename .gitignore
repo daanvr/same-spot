@@ -1,0 +1,17 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# Local-only secrets: NEVER commit. The dev server reads the OAuth dev token
+# from oauth_config.local.json at runtime (localhost only); it is never bundled.
+oauth_config.local.*
+*.local
+*.local.*
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+*.log
+.vite/

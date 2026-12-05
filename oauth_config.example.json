@@ -1,0 +1,5 @@
+{
+  "_comment": "Copy to oauth_config.local.json (git-ignored) for local development. Either an owner-only OAuth 2.0 access token, or the client ID of a dev consumer whose callback is http://localhost:5183/callback.html.",
+  "accessToken": "",
+  "clientId": ""
+}
