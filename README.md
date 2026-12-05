@@ -17,8 +17,10 @@ your work is kept in your browser until you choose to save it to your Commons us
 
 - **Depicts** – type what the photos show in plain words, pick the matching Wikidata item
   from the suggestions, and get every file whose structured data says it depicts that item
-  (`haswbstatement:P180=…`). The item's Commons category is offered alongside, because not
-  every photo has structured data.
+  (`haswbstatement:P180=…`). The suggestions go by the beginning of a name, as on Wikidata
+  itself, and by the words when no name begins like that: *eiffel tower paris* finds the
+  Eiffel Tower. The item's Commons category is offered alongside, because not every photo
+  has structured data.
 - **Category** – with autocomplete; step into subcategories or include them all (five levels
   deep).
 - **Uploader** – everything one person uploaded, newest first.

@@ -28,8 +28,13 @@ export interface RequestOptions {
   post?: boolean;
 }
 
-const sleep = (ms: number, signal?: AbortSignal) =>
+/** Wait, unless the signal says to give up: then it ends like an aborted request. */
+export const sleep = (ms: number, signal?: AbortSignal | null) =>
   new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
     const t = setTimeout(resolve, ms);
     signal?.addEventListener('abort', () => {
       clearTimeout(t);

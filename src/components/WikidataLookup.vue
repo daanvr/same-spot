@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
  * Type ordinary text, pick a Wikidata item. Suggestions come from Wikidata's
- * own entity search, in the interface language; a pasted Q-id works too.
+ * own searches, in the interface language: items whose name begins with the
+ * text, and – when those are few – items that have the words ("eiffel tower
+ * paris"). A pasted Q-id works too.
  */
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { CdxLookup, type MenuItemData } from '@wikimedia/codex';
-import { searchItems, type ItemSuggestion } from '@/api/wikidata';
+import { suggestItems, type ItemSuggestion } from '@/api/wikidata';
 import { locale, t } from '@/i18n';
 
 const props = withDefaults(defineProps<{
@@ -39,19 +41,22 @@ function onInput(value: string | number) {
   // Still showing the chosen item's label: nothing to search for.
   if (selected.value && results.get(selected.value)?.label === text) return;
   timer = window.setTimeout(async () => {
-    controller = new AbortController();
+    const { signal } = (controller = new AbortController());
     try {
-      const list = await searchItems(text, locale.value, { signal: controller.signal });
-      results.clear();
-      for (const item of list) results.set(item.id, item);
-      items.value = list.map((item) => ({
-        value: item.id,
-        label: item.label,
-        supportingText: item.match ? `${item.match} · ${item.id}` : item.id,
-        description: item.description,
-      }));
+      // The field shows "busy" until the first list is here; a later list extends it.
+      for await (const list of suggestItems(text, locale.value, { signal })) {
+        if (signal.aborted) return; // the text has changed meanwhile
+        results.clear();
+        for (const item of list) results.set(item.id, item);
+        items.value = list.map((item) => ({
+          value: item.id,
+          label: item.label,
+          supportingText: item.match ? `${item.match} · ${item.id}` : item.id,
+          description: item.description,
+        }));
+      }
     } catch (err) {
-      if ((err as Error).name === 'AbortError') return;
+      if (signal.aborted || (err as Error).name === 'AbortError') return;
       failed.value = true;
       items.value = [];
     }
