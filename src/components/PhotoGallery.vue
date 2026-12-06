@@ -16,7 +16,7 @@ import PhotoCanvas from './PhotoCanvas.vue';
 import PhotoFull from './PhotoFull.vue';
 import { fileName, filePageUrl } from '@/api/commons';
 import { areasOf } from '@/api/sdc';
-import { justify, rowsBetween } from '@/lib/layout';
+import { arrange, rowsBetween } from '@/lib/layout';
 import { isWhole, toPct, WHOLE, type Region } from '@/lib/region';
 import { finder, hasMore, retryDetails, showMore, shown, type Shown } from '@/stores/finder';
 import { prefs, revealPhoto, ui, viewCommand } from '@/stores/ui';
@@ -36,7 +36,7 @@ const viewH = ref(0);
 const scrollTop = ref(0);
 
 // ---- Where every photo goes -------------------------------------------------------------------------------
-const layout = computed(() => justify(
+const layout = computed(() => arrange(
   shown.value.map((s) => ({ aspect: s.file.width / s.file.height })),
   {
     width: Math.max(120, width.value - 2 * PAD),

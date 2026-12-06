@@ -4,11 +4,14 @@
  *
  *   npm run test:e2e        (after the other walk-throughs)
  *   node e2e/work.mjs
+ *   node e2e/work.mjs --font=Verdana     (the narrow screens in another typeface: wider or narrower words)
  *
  * It does what a user does, with the mouse and the keys: finds the item by
  * its name, drags a rectangle from the middle of the thing, uses E, Q, the
- * arrows and WASD, Space for the full window, moves an area, undoes, exports
- * for QuickStatements, logs in and saves.
+ * arrows and WASD, Space for the full window, moves and resizes an area,
+ * zooms with the wheel, makes the photos larger and smaller, undoes, exports
+ * for QuickStatements, logs in and saves, and looks at the page on a narrow
+ * screen in both languages.
  *
  * Nothing leaves this computer and no account is involved: Wikidata and
  * Commons are played by a fake wiki (e2e/fakewiki.mjs), which also takes the
@@ -25,6 +28,7 @@ const chromium = await launch();
 const wiki = makeWiki();
 const seen = { complaints: [], left: [] };
 
+const font = process.argv.slice(2).find((arg) => arg.startsWith('--font='))?.slice('--font='.length) ?? '';
 const WORK = `samespot:work:${ITEM}`;
 /** What the browser keeps about a photo. */
 const kept = (page, mid) => page.evaluate((key, m) => JSON.parse(localStorage.getItem(key) || '{}').files?.[m] ?? null, WORK, mid);
@@ -41,6 +45,35 @@ const near = (a, b, by = 0.012) => Math.abs(a - b) <= by;
 const says = (page, text) => until(() => page.evaluate((t) => document.body.innerText.includes(t), text));
 const saveLabel = (page) => page.evaluate(() => document.querySelector('.hdr__save-label')?.textContent.trim() ?? '');
 const dialogShown = (page, name) => page.evaluate((n) => !!document.querySelector(`.cdx-dialog.${n}`), name);
+/** The photos as they lie on the page: row by row, each row from left to right. */
+const rows = (page) => page.evaluate(() => {
+  const tiles = [...document.querySelectorAll('.tile')].map((tile) => ({ mid: tile.dataset.mid, top: tile.offsetTop, middle: tile.offsetLeft + tile.offsetWidth / 2 }));
+  return [...new Set(tiles.map((tile) => tile.top))].sort((a, b) => a - b)
+    .map((top) => tiles.filter((tile) => tile.top === top).sort((a, b) => a.middle - b.middle));
+});
+/** How far a photo is zoomed in (1: it just fills its box), and which point of it is under a point of the window. */
+const look = (page, mid, x = 0, y = 0) => page.evaluate((m, px, py) => {
+  const frame = document.querySelector(`.tile[data-mid="${m}"] .pc`).getBoundingClientRect();
+  const photo = [...document.querySelectorAll(`.tile[data-mid="${m}"] .pc__img`)].at(-1).getBoundingClientRect();
+  return { zoom: photo.width / frame.width, x: (px - photo.left) / photo.width, y: (py - photo.top) / photo.height };
+}, mid, x, y);
+const prefs = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('samespot:prefs') || '{}'));
+/** What does not fit in the window: the page itself, a control, a photo. */
+const outside = (page) => page.evaluate(() => {
+  const wide = window.innerWidth;
+  const wrong = [];
+  if (document.documentElement.scrollWidth > wide) wrong.push(`the page is ${document.documentElement.scrollWidth} px wide`);
+  for (const el of document.querySelectorAll('.hdr button, .hdr a, main button, main a, main select, main input, main label, .tile')) {
+    const box = el.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1 || getComputedStyle(el).visibility === 'hidden') continue;
+    if (box.left < -0.5 || box.right > wide + 0.5) wrong.push(`${String(el.className || el.tagName).split(' ')[0]} ${Math.round(box.left)}–${Math.round(box.right)}`);
+  }
+  // A label on a button that does not fit in the button.
+  for (const el of document.querySelectorAll('.work__bar button')) {
+    if (el.scrollWidth > el.clientWidth + 1) wrong.push(`cut off: ${el.textContent.trim().slice(0, 30)}`);
+  }
+  return wrong;
+});
 
 /** Press at a point of a photo, drag to another, and let go. Points are fractions of the photo. */
 async function drag(page, box, from, to) {
@@ -150,6 +183,97 @@ try {
   await page.keyboard.press('Escape');
   check('Escape closes the full window', await until(() => page.evaluate(() => !document.querySelector('.full'))));
 
+  part('Resizing an area');
+  // In the list the area of the second photo is low and wide: its corners resize it.
+  box = await photoBox(page, 'M103');
+  const low = (await kept(page, 'M103')).region;
+  await drag(page, box, { x: low.x + low.w, y: low.y + low.h }, { x: low.x + low.w + 0.1, y: low.y + low.h + 0.15 });
+  const grown = (await kept(page, 'M103')).region;
+  check('a drag on a corner makes the area larger, and the corner across stays where it is',
+    near(grown.x, low.x, 0.002) && near(grown.y, low.y, 0.002) && near(grown.w, low.w + 0.1) && near(grown.h, low.h + 0.15), { low, grown });
+  await drag(page, box, { x: grown.x + grown.w / 2, y: grown.y }, { x: grown.x + grown.w / 2, y: grown.y - 0.2 });
+  const taller = (await kept(page, 'M103')).region;
+  check('a drag on a side moves that side only',
+    near(taller.y, grown.y - 0.2) && near(taller.h, grown.h + 0.2) && near(taller.x, grown.x, 0.002) && near(taller.w, grown.w, 0.002), { grown, taller });
+  check('and the photo stays in hand', (await current(page)) === 'M103');
+
+  part('Up and down between the rows');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('a');
+  const grid = await rows(page);
+  const corner = grid[0][0];
+  check('the photos lie in rows, and the first one is current', grid.length >= 2 && (await current(page)) === corner.mid, grid.map((row) => row.map((tile) => tile.mid).join(' ')));
+  const nearestIn = (row, to) => row.reduce((best, tile) => (Math.abs(tile.middle - to.middle) < Math.abs(best.middle - to.middle) ? tile : best)).mid;
+  await page.keyboard.press('s');
+  check('S goes to the photo below', (await current(page)) === nearestIn(grid[1], corner), await current(page));
+  await page.keyboard.press('w');
+  check('W goes back up', (await current(page)) === corner.mid);
+  await page.keyboard.press('ArrowDown');
+  const wentDownTo = await current(page);
+  await page.keyboard.press('ArrowUp');
+  check('and so do the arrows down and up', wentDownTo === nearestIn(grid[1], corner) && (await current(page)) === corner.mid, wentDownTo);
+  await page.keyboard.press('w');
+  check('above the first row there is nowhere to go', (await current(page)) === corner.mid);
+
+  part('Zooming');
+  box = await photoBox(page, corner.mid);
+  const pointer = [box.x + box.w * 0.25, box.y + box.h * 0.3];
+  await page.mouse.move(...pointer);
+  const scrolled = () => page.evaluate(() => document.querySelector('.gal__scroll').scrollTop);
+  const scrolledBefore = await scrolled();
+  const fitted = await look(page, corner.mid, ...pointer);
+  const other = grid[0][1]?.mid ?? grid[1][0].mid;
+  await page.mouse.wheel({ deltaY: -400 });
+  await sleep(150);
+  const zoomed = await look(page, corner.mid, ...pointer);
+  check('the wheel zooms the photo under the pointer in', zoomed.zoom / fitted.zoom > 2.2 && zoomed.zoom / fitted.zoom < 2.7, { fitted, zoomed });
+  check('around the pointer: what was under it still is', near(zoomed.x, fitted.x, 0.005) && near(zoomed.y, fitted.y, 0.005), { fitted, zoomed });
+  check('the list does not scroll meanwhile, and the other photos stay as they were',
+    (await scrolled()) === scrolledBefore && near((await look(page, other)).zoom, 1, 0.01), [await scrolled(), await look(page, other)]);
+  // An area drawn on a photo that is zoomed in is an area of the photo, not of what is on screen.
+  const areaBefore = (await kept(page, corner.mid)).region;
+  await drag(page, box, { x: 0.25, y: 0.3 }, { x: 0.35, y: 0.4 });
+  const small = (await kept(page, corner.mid)).region;
+  const half = 0.1 / (zoomed.zoom / fitted.zoom);
+  check('an area drawn while zoomed in lies where it was drawn on the photo',
+    !!small && near(small.x + small.w / 2, fitted.x, 0.006) && near(small.y + small.h / 2, fitted.y, 0.006) && near(small.w, 2 * half, 0.008) && near(small.h, 2 * half, 0.008), { small, fitted, half });
+  await page.keyboard.down('Control');
+  await page.keyboard.press('z');
+  await page.keyboard.up('Control');
+  check('Ctrl+Z gives the area back that was there before', JSON.stringify((await kept(page, corner.mid)).region) === JSON.stringify(areaBefore), await kept(page, corner.mid));
+  await page.keyboard.press('0');
+  check('0 shows the whole photo again', await until(async () => near((await look(page, corner.mid)).zoom, fitted.zoom, 0.005)), await look(page, corner.mid));
+  await page.keyboard.press('+');
+  check('+ zooms in', await until(async () => near((await look(page, corner.mid)).zoom / fitted.zoom, 1.5, 0.02)), await look(page, corner.mid));
+  await page.keyboard.press('-');
+  check('− zooms out again', await until(async () => near((await look(page, corner.mid)).zoom, fitted.zoom, 0.005)), await look(page, corner.mid));
+  await page.mouse.wheel({ deltaY: -300 });
+  await sleep(150);
+  await page.keyboard.press('d');
+  check('a photo that is left shows itself whole again',
+    (await current(page)) !== corner.mid && await until(async () => near((await look(page, corner.mid)).zoom, fitted.zoom, 0.005)), await look(page, corner.mid));
+
+  part('The size of the photos');
+  const heights = () => page.evaluate(() => [...document.querySelectorAll('.tile__photo')].map((photo) => Math.round(photo.getBoundingClientRect().height)));
+  const startHeight = (await prefs(page)).tileHeight ?? 260;
+  check('every photo is as high as the slider says', (await heights()).every((h) => h === startHeight), [startHeight, await heights()]);
+  await page.focus('.work__size input');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+  check('the slider makes all of them larger, ten pixels at a time',
+    await until(async () => (await prefs(page)).tileHeight === startHeight + 40 && (await heights()).every((h) => h === startHeight + 40)), [(await prefs(page)).tileHeight, await heights()]);
+  await page.keyboard.press('ArrowLeft');
+  check('and smaller', await until(async () => (await heights()).every((h) => h === startHeight + 30)), await heights());
+  await page.keyboard.press('End');
+  check('at its largest a photo fills the window: one per row',
+    await until(async () => (await rows(page)).every((row) => row.length === 1) && Math.min(...await heights()) > 400), [(await rows(page)).map((row) => row.length), await heights()]);
+  await page.keyboard.press('Home');
+  check('at its smallest the photos are a wall of small ones',
+    await until(async () => (await rows(page)).length < grid.length && (await heights()).every((h) => h === 90)), [(await rows(page)).map((row) => row.length), await heights()]);
+  for (let i = 0; i < (startHeight - 90) / 10; i++) await page.keyboard.press('ArrowRight');
+  check('and back at the size it had, the photos lie as they did',
+    await until(async () => (await prefs(page)).tileHeight === startHeight && JSON.stringify((await rows(page)).map((row) => row.map((tile) => tile.mid))) === JSON.stringify(grid.map((row) => row.map((tile) => tile.mid)))),
+    [await prefs(page), (await rows(page)).map((row) => row.map((tile) => tile.mid).join(' '))]);
+  await page.evaluate(() => document.activeElement.blur());
+
   part('Export');
   await page.click('.hdr__save button[aria-label="Export"]');
   await page.waitForSelector('.export__text');
@@ -244,6 +368,26 @@ try {
   await page.waitForSelector('.start__card');
   const card = await page.evaluate(() => document.querySelector('.start__card')?.textContent.replace(/\s+/g, ' ').trim());
   check('the start page lists the item, to carry on with', !!card && card.includes('Example Bridge') && card.includes(ITEM), card);
+
+  part('On a narrow screen, in both languages');
+  for (const lang of ['en', 'nl']) {
+    const narrow = await openTab(chromium.browser, wiki, ORIGIN, { lang, typeface: font, seen });
+    for (const width of [360, 768]) {
+      await narrow.setViewport({ width, height: 740 });
+      await narrow.goto(`${ORIGIN}/#/`, { waitUntil: 'load' });
+      await narrow.waitForSelector('.start__card');
+      const start = await outside(narrow);
+      await narrow.goto(`${ORIGIN}/#/item/${ITEM}`, { waitUntil: 'load' });
+      await narrow.waitForSelector('.tile');
+      await narrow.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const work = await outside(narrow);
+      const photos = await narrow.evaluate(() => [...document.querySelectorAll('.tile')].map((tile) => Math.round(tile.getBoundingClientRect().width)));
+      check(`${lang}, ${width} px: the start page and the photos fit, and no control is cut off or out of reach`,
+        start.length === 0 && work.length === 0 && photos.length > 0 && photos.every((w) => w >= 100 && w <= width), { start, work, photos });
+    }
+    check(`${lang}: the page is in that language`, (await narrow.evaluate(() => document.documentElement.lang)) === lang);
+    await narrow.close();
+  }
 
   part('Throughout');
   check('no errors in the browser', seen.complaints.length === 0, seen.complaints.slice(0, 5));

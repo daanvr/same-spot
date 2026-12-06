@@ -1,6 +1,6 @@
-/** The gallery's layout: rows that fill the width, every photo in its own proportions. */
+/** The gallery's layout: rows of photos, every photo in its own proportions and as high as asked for. */
 import { describe, expect, it } from 'vitest';
-import { justify, rowsBetween, type LayoutOptions, type Row, type Sized } from '../src/lib/layout';
+import { arrange, rowsBetween, type LayoutOptions, type Row, type Sized } from '../src/lib/layout';
 
 const OPTIONS: LayoutOptions = { width: 1000, height: 200, maxHeight: 600, gap: 8, caption: 24 };
 const photos = (...aspects: number[]): Sized[] => aspects.map((aspect) => ({ aspect }));
@@ -16,17 +16,15 @@ function numbers(seed: number) {
 
 /** What holds for every layout. */
 function check(list: Sized[], opts: LayoutOptions) {
-  const { rows, height } = justify(list, opts);
+  const { rows, height } = arrange(list, opts);
   // Every photo once, in the order of the list.
   expect(rows.flatMap((r) => r.items.map((i) => i.index))).toEqual(list.map((_, i) => i));
-  const cap = Math.max(40, Math.min(opts.maxHeight, opts.height * 1.6));
+  const asked = Math.max(20, Math.round(Math.min(opts.height, opts.maxHeight)));
   let y = 0;
   rows.forEach((row, n) => {
-    const last = n === rows.length - 1;
     expect(row.y).toBe(y);
     expect(Number.isInteger(row.h)).toBe(true);
-    expect(row.h).toBeGreaterThanOrEqual(20);
-    expect(row.h).toBeLessThanOrEqual(Math.round(cap));
+    expect(row.items.length).toBeGreaterThan(0);
     expect(row.items[0].x).toBe(0);
     row.items.forEach((item, i) => {
       expect(Number.isInteger(item.x) && Number.isInteger(item.w)).toBe(true);
@@ -35,70 +33,79 @@ function check(list: Sized[], opts: LayoutOptions) {
       // The same room between all photos of a row.
       if (i > 0) expect(item.x - (row.items[i - 1].x + row.items[i - 1].w)).toBe(opts.gap);
     });
-    const end = row.items.at(-1)!;
-    // A row is as wide as the gallery, unless it is the last one or its photos may not be made higher.
-    if (!last && row.h < Math.round(cap)) expect(end.x + end.w).toBe(opts.width);
+    const alone = row.items.length === 1 && row.items[0].w === opts.width;
+    // As high as asked for. Only a photo that is too wide for the gallery is lower: alone, over the whole width.
+    if (!alone) expect(row.h).toBe(asked);
+    expect(row.h).toBeLessThanOrEqual(asked);
+    expect(row.h).toBeGreaterThanOrEqual(20);
+    // A row ends where the next photo no longer fits beside the others.
+    const next = rows[n + 1];
+    if (next) {
+      const end = row.items.at(-1)!;
+      const first = next.items[0];
+      const wide = next.items.length === 1 && first.w === opts.width;
+      if (!wide) expect(end.x + end.w + opts.gap + first.w).toBeGreaterThan(opts.width);
+    }
     y += row.h + opts.caption + opts.gap;
   });
   expect(height).toBe(rows.length ? y - opts.gap : 0);
   return rows;
 }
 
-describe('rows that fill the width', () => {
-  it('puts photos side by side until the row is as high as asked for, and makes it fit exactly', () => {
+describe('rows of photos', () => {
+  it('puts photos side by side at the height asked for, as many as fit', () => {
     const rows = check(photos(1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5), OPTIONS);
 
-    // Three photos of 3:2 with two gaps fill 1000 px at a height of 218.67.
+    // 3:2 at 200 px high is 300 wide: three fit in 1000 px with two gaps, four do not.
     expect(rows.map((r) => r.items.length)).toEqual([3, 3, 1]);
-    expect(rows[0]).toEqual({ y: 0, h: 219, items: [{ index: 0, x: 0, w: 328 }, { index: 1, x: 336, w: 328 }, { index: 2, x: 672, w: 328 }] });
-    expect(rows[1].y).toBe(219 + 24 + 8);
+    expect(rows[0]).toEqual({ y: 0, h: 200, items: [{ index: 0, x: 0, w: 300 }, { index: 1, x: 308, w: 300 }, { index: 2, x: 616, w: 300 }] });
+    expect(rows[1].y).toBe(200 + 24 + 8);
+    expect(rows[2]).toEqual({ y: 464, h: 200, items: [{ index: 6, x: 0, w: 300 }] });
   });
 
-  it('does not stretch the last row', () => {
-    const rows = check(photos(1.5, 1.5, 1.5, 1.5), OPTIONS);
+  it('does not stretch a row to the width: the photos keep the height asked for', () => {
+    const [row] = check(photos(1.5, 1.5, 1.5, 1.5), OPTIONS);
 
-    expect(rows[1]).toEqual({ y: 251, h: 200, items: [{ index: 3, x: 0, w: 300 }] });
-  });
-
-  it('takes the choice that brings a row closest to the height asked for', () => {
-    // Four squares fill the width at 244 px, five at 194: five is closer to 200.
-    expect(check(photos(1, 1, 1, 1, 1, 1), OPTIONS).map((r) => r.items.length)).toEqual([5, 1]);
-    // Asked for 240: four is closer.
-    expect(check(photos(1, 1, 1, 1, 1, 1), { ...OPTIONS, height: 240 }).map((r) => r.items.length)).toEqual([4, 2]);
+    const end = row.items.at(-1)!;
+    expect(end.x + end.w).toBe(916);
+    expect(row.h).toBe(200);
   });
 
   it('gives each photo its own proportions', () => {
-    const [row] = check(photos(2, 1, 0.5, 1.5, 1, 1.5), { ...OPTIONS, height: 160 });
+    const rows = check(photos(2, 1, 0.5, 1.5, 1, 1.5), { ...OPTIONS, height: 160 });
 
-    const h = (1000 - 4 * 8) / 6; // the first five fill the width at this height: their proportions add up to 6
-    expect(row.h).toBe(Math.round(h));
-    expect(row.items.map((i) => i.w)).toEqual([323, 161, 81, 242, 161]);
-    for (const [i, aspect] of [2, 1, 0.5, 1.5, 1].entries()) expect(Math.abs(row.items[i].w - aspect * h)).toBeLessThanOrEqual(1);
+    expect(rows[0].items.map((i) => i.w)).toEqual([320, 160, 80, 240, 160]);
+    expect(rows[0].items.map((i) => i.x)).toEqual([0, 328, 496, 584, 832]);
+    // The sixth would end at 1240.
+    expect(rows[1].items).toEqual([{ index: 5, x: 0, w: 240 }]);
   });
 
-  it('keeps a single row at the height asked for', () => {
-    const [row] = check(photos(2, 1, 0.5, 1.5, 1), { ...OPTIONS, height: 160 });
-
-    expect(row.h).toBe(160);
-    expect(row.items.map((i) => i.w)).toEqual([320, 160, 80, 240, 160]);
-  });
-
-  it('follows the height that is asked for', () => {
+  it('follows the height that is asked for, to the pixel', () => {
     const list = photos(...Array.from({ length: 40 }, (_, i) => [1.5, 0.67, 1.33, 1.78][i % 4]));
+    let before = { rows: 0, first: Infinity };
 
-    const low = check(list, { ...OPTIONS, height: 120 });
-    const high = check(list, { ...OPTIONS, height: 360 });
+    for (let height = 90; height <= 500; height += 10) {
+      const rows = check(list, { ...OPTIONS, height });
 
-    // Lower rows hold more photos, so there are fewer of them.
-    expect(low.length).toBeLessThan(high.length);
-    for (const row of low.slice(0, -1)) expect(Math.abs(row.h - 120)).toBeLessThan(40);
-    for (const row of high.slice(0, -1)) expect(Math.abs(row.h - 360)).toBeLessThan(140);
+      for (const row of rows) expect(row.h).toBe(height);
+      // Higher photos are wider: never more of them in a row, never fewer rows.
+      expect(rows.length).toBeGreaterThanOrEqual(before.rows);
+      expect(rows[0].items.length).toBeLessThanOrEqual(before.first);
+      before = { rows: rows.length, first: rows[0].items.length };
+    }
+    // From a wall of small ones to a few large ones.
+    expect(check(list, { ...OPTIONS, height: 90 })[0].items.length).toBe(7);
+    expect(check(list, { ...OPTIONS, height: 500 })[0].items.length).toBe(1);
+  });
+
+  it('takes a height that is not a whole number of pixels as the nearest one', () => {
+    expect(check(photos(1, 1), { ...OPTIONS, height: 205.4 })[0]).toEqual({ y: 0, h: 205, items: [{ index: 0, x: 0, w: 205 }, { index: 1, x: 213, w: 205 }] });
   });
 
   it('never makes a photo higher than fits the window', () => {
     const rows = check(photos(0.5, 0.5, 0.5), { ...OPTIONS, height: 500, maxHeight: 300 });
 
-    for (const row of rows) expect(row.h).toBeLessThanOrEqual(300);
+    expect(rows).toEqual([{ y: 0, h: 300, items: [{ index: 0, x: 0, w: 150 }, { index: 1, x: 158, w: 150 }, { index: 2, x: 316, w: 150 }] }]);
   });
 
   it('lets a panorama or a tall strip not take a row hostage', () => {
@@ -109,31 +116,53 @@ describe('rows that fill the width', () => {
 
     const [strip] = check(photos(0.02), OPTIONS);
     expect(strip.items[0].w).toBe(60); // 0.3 of 200
+    expect(strip.h).toBe(200);
   });
 
   it('takes a photo whose proportions are not known for an ordinary one', () => {
     const rows = check(photos(NaN, 0, -1, Infinity), OPTIONS);
 
-    expect(rows[0].items.slice(0, 3).map((i) => i.w)).toEqual([328, 328, 328]);
+    expect(rows[0].items.map((i) => i.w)).toEqual([300, 300, 300]);
+    expect(rows[1].items.map((i) => i.w)).toEqual([300]);
   });
 
-  it('gives a photo that is wider than the gallery a row of its own', () => {
+  it('gives a photo that is wider than the gallery a row of its own, as low as it has to be', () => {
     const rows = check(photos(3, 3, 3), { ...OPTIONS, width: 320 });
 
     expect(rows.map((r) => r.items)).toEqual([[{ index: 0, x: 0, w: 320 }], [{ index: 1, x: 0, w: 320 }], [{ index: 2, x: 0, w: 320 }]]);
     expect(rows.map((r) => r.h)).toEqual([107, 107, 107]);
   });
 
-  it('lets a tall photo share a row with a wide one when that comes closest to the height asked for', () => {
-    const rows = check(photos(3, 0.5, 3), { ...OPTIONS, width: 320 });
+  it('keeps the photos around such a wide one at the height asked for', () => {
+    const rows = check(photos(0.5, 0.5, 3, 0.5, 3), { ...OPTIONS, width: 320 });
 
-    expect(rows.map((r) => r.items.length)).toEqual([1, 2]);
-    expect(rows[1].h).toBe(89);
-    expect(rows[1].items.map((i) => i.w)).toEqual([45, 267]);
+    expect(rows.map((r) => r.items.length)).toEqual([2, 1, 1, 1]);
+    expect(rows.map((r) => r.h)).toEqual([200, 107, 200, 107]);
+    expect(rows[2].items).toEqual([{ index: 3, x: 0, w: 100 }]);
+  });
+
+  it('lets a photo that is exactly as wide as the gallery fit', () => {
+    expect(check(photos(1.5, 1.5), { ...OPTIONS, width: 300 }).map((r) => [r.h, r.items])).toEqual([
+      [200, [{ index: 0, x: 0, w: 300 }]],
+      [200, [{ index: 1, x: 0, w: 300 }]],
+    ]);
+    // One pixel less, and it is made to fit.
+    expect(check(photos(1.5), { ...OPTIONS, width: 299 })[0]).toEqual({ y: 0, h: 199, items: [{ index: 0, x: 0, w: 299 }] });
+  });
+
+  it('lets a row end exactly at the edge', () => {
+    // Five squares of 200 are 1000 wide when nothing is between them; with room between them only four fit.
+    expect(check(photos(1, 1, 1, 1, 1, 1), { ...OPTIONS, gap: 0 }).map((r) => r.items.length)).toEqual([5, 1]);
+    expect(check(photos(1, 1, 1, 1, 1, 1), OPTIONS).map((r) => r.items.length)).toEqual([4, 2]);
+  });
+
+  it('makes no photo lower than can be pointed at', () => {
+    // A panorama in a sliver of a gallery: 60 px wide, and still 20 high.
+    expect(check(photos(20), { ...OPTIONS, width: 60 })[0]).toEqual({ y: 0, h: 20, items: [{ index: 0, x: 0, w: 60 }] });
   });
 
   it('has nothing to lay out when there are no photos', () => {
-    expect(justify([], OPTIONS)).toEqual({ rows: [], height: 0 });
+    expect(arrange([], OPTIONS)).toEqual({ rows: [], height: 0 });
   });
 
   it('holds for any list, any width and any height', () => {

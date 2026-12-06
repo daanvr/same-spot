@@ -38,9 +38,10 @@ first. Each of these sides can be switched on and off above the gallery:
 | Category | Photos in the item's Commons category, with or without its subcategories. |
 | Same photographer | What the uploader of a photo that shows the item uploaded right before and after it. Off to start with. |
 
-A slider sets how large the photos are, from a wall of small ones to one photo per row. *To
-do* shows what is left, *Done* what you decided about and what Commons has an area for
-already. A map beside the gallery shows where the photos are when the item has a place; it
+A slider sets how high the photos are, ten pixels at a time: from a wall of small ones to a
+photo that fills the window. Every photo in the list is exactly that high; rows fill up from
+the left and are not stretched, so the size never changes in jumps. *To do* shows what is
+left, *Done* what you decided about and what Commons has an area for already. A map beside the gallery shows where the photos are when the item has a place; it
 can be hidden.
 
 **3. Mark.** Press where the middle of the thing is and drag: the rectangle grows around that
@@ -264,9 +265,12 @@ Chrome, Chromium or Edge (`CHROME_PATH` to point at one).
   as argument sweeps a site that is running.
 - [`e2e/work.mjs`](e2e/work.mjs) – the work itself, with the mouse and the keys: finding the
   item by name, dragging a rectangle from its middle, <kbd>E</kbd>, <kbd>Q</kbd>, the arrows
-  and WASD, the full window, moving an area, undo, the export, logging in and saving, and
-  what the fake Commons received: which write call per photo, under whose name, and that
-  someone else's area was left alone.
+  and WASD, the full window, moving and resizing an area, zooming with the wheel and drawing
+  while zoomed in, the size slider, undo, the export, logging in and saving, and what the
+  fake Commons received: which write call per photo, under whose name, and that someone
+  else's area was left alone. At the end it looks at the start page and the photos at 360
+  and 768 px in both languages: nothing may be cut off or out of reach. `--font=Verdana`
+  does that in another typeface.
 
 ### Finding photos by location
 
