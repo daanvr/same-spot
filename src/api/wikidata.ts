@@ -247,23 +247,32 @@ export async function getItems(ids: string[], lang: string, opts: RequestOptions
  */
 async function nameInAnyLanguage(nameless: Map<string, ItemDetails>, opts: RequestOptions) {
   const ids = [...nameless.keys()];
+  if (!ids.length) return;
   const own = typeof navigator !== 'undefined' && Array.isArray(navigator.languages)
     ? navigator.languages.map((code) => code.toLowerCase().split('-')[0])
     : [];
-  for (let i = 0; i < ids.length; i += 50) {
-    let res: any;
-    try {
-      res = await api(config.wikidataApi, { action: 'wbgetentities', ids: ids.slice(i, i + 50).join('|'), props: 'labels' }, opts);
-    } catch (err) {
-      if ((err as Error)?.name === 'AbortError') throw err;
-      return;
+  const answered = new Set<string>();
+  try {
+    for (let i = 0; i < ids.length; i += 50) {
+      const chunk = ids.slice(i, i + 50);
+      const res: any = await api(config.wikidataApi, { action: 'wbgetentities', ids: chunk.join('|'), props: 'labels' }, opts);
+      for (const e of Object.values<any>(res.entities || {})) {
+        const details = nameless.get(e?.id);
+        if (!details || !e.labels || typeof e.labels !== 'object') continue;
+        const names = Object.values<any>(e.labels).filter((l) => typeof l?.value === 'string' && l.value);
+        const name = own.map((code) => names.find((l) => l.language === code)).find(Boolean) ?? names[0];
+        if (name) details.label = name.value;
+      }
+      for (const id of chunk) answered.add(id);
     }
-    for (const e of Object.values<any>(res.entities || {})) {
-      const details = nameless.get(e?.id);
-      if (!details || !e.labels || typeof e.labels !== 'object') continue;
-      const names = Object.values<any>(e.labels).filter((l) => typeof l?.value === 'string' && l.value);
-      const name = own.map((code) => names.find((l) => l.language === code)).find(Boolean) ?? names[0];
-      if (name) details.label = name.value;
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError') throw err;
+    // The number will do for now.
+  } finally {
+    // No answer about these: they are not kept, so that the next time asks again.
+    const unanswered = new Set(ids.filter((id) => !answered.has(id)).map((id) => nameless.get(id)));
+    if (unanswered.size) {
+      for (const [key, details] of cache) if (unanswered.has(details)) cache.delete(key);
     }
   }
 }
@@ -309,7 +318,8 @@ const CATEGORY_ITEM = 'Q4167836';
 export async function topicOf(id: string, opts: RequestOptions = {}): Promise<string | null> {
   if (!ITEM_ID.test(id)) return null;
   const res: any = await api(config.wikidataApi, { action: 'wbgetentities', ids: id, props: 'claims' }, opts);
-  const e = res.entities?.[id];
+  // An item that was merged into another comes back as that other one, and may stand under its id.
+  const e = res.entities?.[id] ?? Object.values<any>(res.entities ?? {})[0];
   if (!e || e.missing !== undefined) return null;
   const own = typeof e.id === 'string' && ITEM_ID.test(e.id) ? e.id : id;
   const isCategory = (e.claims?.P31 ?? []).some((c: any) => c?.mainsnak?.datavalue?.value?.id === CATEGORY_ITEM);

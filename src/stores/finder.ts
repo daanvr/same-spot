@@ -127,7 +127,6 @@ export const candidates = computed<Candidate[]>(() => rank({
 }).filter((c) => !unusable.has(c.mid)));
 
 const byMid = computed(() => new Map(candidates.value.map((c) => [c.mid, c])));
-export const candidateOf = (mid: string) => byMid.value.get(mid);
 
 const locatedByMid = computed(() => new Map(locatedFound.value.map((f) => [f.mid, f])));
 
@@ -476,11 +475,6 @@ export async function loadCategory(onlyIfNew = false) {
     },
     still,
   );
-}
-
-/** Look in another category than the item's own. */
-export function setCategory(title: string) {
-  finder.category.title = title;
 }
 
 // ---- What the same photographer took alongside -------------------------------------------------------------

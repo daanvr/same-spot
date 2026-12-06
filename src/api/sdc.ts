@@ -190,7 +190,12 @@ export interface Applied {
 }
 
 /** Make one change. Throws an ApiError with the server's code when it is refused. */
-export async function applyChange(change: Change, access: WriteAccess, opts: { baserevid?: number; signal?: AbortSignal } = {}): Promise<Applied> {
+export async function applyChange(
+  change: Change,
+  access: WriteAccess,
+  /** `id` is the id a new statement gets; one is made up when it is left out. */
+  opts: { baserevid?: number; signal?: AbortSignal; id?: string } = {},
+): Promise<Applied> {
   const common = {
     token: access.csrf,
     // Never as an anonymous edit, should the login have lapsed.
@@ -208,7 +213,7 @@ export async function applyChange(change: Change, access: WriteAccess, opts: { b
       claim: JSON.stringify({
         type: 'statement',
         rank: 'normal',
-        id: newStatementId(change.mid),
+        id: opts.id ?? newStatementId(change.mid),
         mainsnak: {
           snaktype: 'value',
           property: DEPICTS,
@@ -334,6 +339,12 @@ export async function saveAreas(item: string, files: ToSave[], opts: SaveOptions
     let saved: Saved | null = null;
     /** The edit that was sent for this file, as long as it is not known how it ended. */
     let sent: Change['kind'] | null = null;
+    /**
+     * The id of the statement this file gets, the same on every try: should an
+     * edit have arrived without the file showing it yet, then sending it again
+     * sets that same statement once more instead of adding a second one.
+     */
+    let newId: string | undefined;
     for (let attempt = 0; attempt < 4 && !saved; attempt++) {
       try {
         const { token } = await getAccess();
@@ -349,11 +360,13 @@ export async function saveAreas(item: string, files: ToSave[], opts: SaveOptions
           saved = { mid: file.mid, ok: true, did: sent ?? 'none', data };
           break;
         }
-        // An edit that is under way is finished: stopping happens between two edits, so that
-        // what was done is always known.
+        // Stopping happens between two edits: not once an edit is under way, so that what was
+        // done is always known, and for the last time right before one is sent.
         const access = await getAccess();
+        if (aborted()) throw new DOMException('Aborted', 'AbortError');
+        if (change.kind === 'add') newId ??= newStatementId(file.mid);
         sent = change.kind;
-        const applied = await applyChange(change, access, { baserevid: data.revid || undefined });
+        const applied = await applyChange(change, access, { baserevid: data.revid || undefined, id: newId });
         saved = { mid: file.mid, ok: true, did: change.kind, data: withStatement(data, file.mid, applied) };
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') throw err;

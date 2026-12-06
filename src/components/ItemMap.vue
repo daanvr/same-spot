@@ -3,7 +3,8 @@
  * Finding the item on the map: click where the thing is, and the items
  * Wikidata has around there are listed, the nearest first. On top come the
  * items that photos on Commons point at: where photos say their subject is
- * right at an item's place, that item is very likely what they show.
+ * right at an item's place, that item is very likely what they show. A photo
+ * points at one place: the item nearest to where its subject is.
  */
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import L from 'leaflet';
@@ -15,9 +16,10 @@ import { ApiError } from '@/api/http';
 import { locatedFiles } from '@/api/located';
 import { getItems, itemsNear, type ItemSuggestion, type NearbyItem } from '@/api/wikidata';
 import { unwrap } from '@/lib/area';
-import { distanceM, formatMeters } from '@/lib/geo';
+import { formatMeters } from '@/lib/geo';
 import { applyBaseLayers, createBaseLayers, LEAFLET_PREFIX, nameZoomButtons, type BaseLayers } from '@/lib/mapLayers';
 import { round6, type LatLon } from '@/lib/model';
+import { photosPointingAt } from '@/lib/pointing';
 import { prefs } from '@/stores/ui';
 import { useToast } from '@/toast';
 import { locale, t } from '@/i18n';
@@ -131,12 +133,7 @@ async function searchAt(at: LatLon, radius = searchRadius()) {
       const located = await locatedFiles({ kind: 'circle', center: at, radius: radius + CLOSE }, { signal, maxBoxes: 8 });
       if (signal.aborted) return;
       const subjects = located.files.map((f) => f.object).filter((p): p is LatLon => !!p);
-      const photos: Record<string, number> = {};
-      for (const item of items) {
-        let n = 0;
-        for (const p of subjects) if (distanceM(p, item.at) <= CLOSE) n++;
-        if (n) photos[item.id] = n;
-      }
+      const photos = photosPointingAt(items, subjects, CLOSE);
       state.photos = photos;
       draw();
       void nameItems(items.filter((i) => photos[i.id]).slice(0, SUGGESTED_SHOWN).map((i) => i.id), signal);

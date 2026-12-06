@@ -21,6 +21,8 @@ your work is kept in your browser until you save it to Commons or export it.
 - **On the map** – click where the thing is. The items Wikidata has around that point are
   listed, nearest first. On top come the items that *photos point at*: photos on Commons
   whose subject is located within 25 m of the item, which nearly always means they show it.
+  A photo counts for the item nearest to its subject only, so that a busy square does not
+  credit every item on it with the same photos.
 - **From a category** – choose a Commons category. The tool offers the item the category is
   about and the items its photos already say they depict; the category is then one of the
   places photos are looked for.
@@ -84,14 +86,18 @@ Only this: *file M… depicts item Q…, in this part of the image*.
 
 The area is written as the IIIF region `pct:x,y,w,h`, in percent of the image from its top
 left corner, with at most two decimals: `pct:23.26,20.76,50.49,56.71`. The whole photo is
-`pct:0,0,100,100`.
+`pct:0,0,100,100`. An area always has a width and a height, of a hundredth of a percent at
+the least.
 
 Every edit is made as the logged-in user and never anonymously (`assert=user`), names the
 revision it was based on, waits when the servers are behind (`maxlag=5`), and has an edit
 summary that names the tool. Edits go one at a time, one a second. Each photo is read again
-right before it is changed, so that what someone else did meanwhile is kept. An edit that
-got no answer is not sent again blindly: the photo is read again, and that shows whether it
-arrived. *Stop* takes effect between two edits.
+right before it is changed, so that what someone else did meanwhile is kept; a statement
+someone removed meanwhile is not put back. An edit that got no answer is not sent again
+blindly: the photo is read again, and that shows whether it arrived. A new statement keeps
+one id through every try, so that sending it once more cannot make a second one. *Stop*
+takes effect between two edits, and is looked at one last time right before an edit goes
+out.
 
 ## How the photos are ranked
 
@@ -147,6 +153,12 @@ What has and has not been tested:
 - **The sign-in flow** (the window, the callback page, PKCE, the token exchange, renewal,
   logging out, popups blocked) is tested against a stand-in for Meta-Wiki: in unit tests,
   and in a real browser by `npm run test:e2e`.
+- **What is sent to Commons** is unit-tested (`npm test`): which of the two edits a photo
+  gets and every parameter of it, and what happens when the answer does not come, cannot be
+  read, says the servers are behind, says the photo changed meanwhile, or says no. What the
+  tool reads there is real: the structured data of two files as Commons gave it in December
+  2026 ([`tests/fixtures/`](tests/fixtures)). What the fake answers to an edit follows the
+  documentation of the API.
 - **Saving** is tested in a real browser against a fake Commons that takes the two write
   calls and checks who makes them (`npm run test:e2e`). What Commons sends and takes was
   read off the live API: the shape of a statement with its qualifier, `lastrevid`, the two
@@ -219,6 +231,19 @@ with Meta-Wiki. The terminal shows what the stand-in saw.
 The stand-in exists in the development server only, answers only when asked for by
 `localhost`, `127.0.0.1` or `[::1]`, and never writes a code or a token to its log.
 
+### Unit tests
+
+`npm test` runs some 470 tests in about a second, without a browser and without the network.
+Commons and Wikidata are played by fakes that keep what they were asked. Where it matters
+what the real ones say, the fakes answer with real answers, kept in
+[`tests/fixtures/`](tests/fixtures): the structured data and the descriptions of two files
+as Commons gave them on 6 December 2026.
+
+Whether the tests notice a mistake was tried: over a hundred mistakes were built into the
+source, one at a time (an edit sent twice, someone else's area replaced, a wait left out, a
+photo counted for the wrong item). All but two made a test fail, and those two change
+nothing the tool does.
+
 ### The walk-throughs in a real browser
 
 `npm run test:e2e` drives headless Chrome through three walk-throughs. Nothing leaves the
@@ -269,7 +294,7 @@ src/
   i18n/         en.json, nl.json, qqq.json (message documentation)
 public/         callback.html (OAuth redirect target)
 dev/            the stand-in for Wikimedia's sign-in (development server only)
-tests/          vitest
+tests/          vitest; fixtures/ holds real answers of Commons
 e2e/            the walk-throughs in a real browser, and the fake wiki
 scripts/        check-no-secrets.mjs, i18n-keys.mjs
 ```

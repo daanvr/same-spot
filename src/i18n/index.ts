@@ -37,12 +37,6 @@ banana.load(en as Record<string, unknown>, 'en');
 banana.load(nl as Record<string, unknown>, 'nl');
 document.documentElement.lang = locale.value;
 
-const MESSAGES = { en, nl } as unknown as Record<LocaleCode, Record<string, string>>;
-
-/** A message in every interface language (to recognise text the tool itself generated). */
-export const everyLocale = (key: string): string[] =>
-  LOCALES.map((l) => MESSAGES[l.code][key]).filter((m): m is string => !!m);
-
 /** Translate a message key. Reactive: re-renders when the language changes. */
 export function t(key: string, ...params: (string | number)[]): string {
   void locale.value; // dependency for Vue's reactivity
@@ -59,23 +53,3 @@ export function setLocale(code: LocaleCode) {
 /** Number formatting in the interface language. */
 export const fmtNumber = (n: number, opts?: Intl.NumberFormatOptions) =>
   new Intl.NumberFormat(locale.value, opts).format(n);
-
-export function fmtDate(iso: string, withTime = true): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat(locale.value, withTime ? { dateStyle: 'medium', timeStyle: 'short' } : { dateStyle: 'medium' }).format(d);
-}
-
-/** "3 minutes ago" style, falling back to a date for older moments. */
-export function fmtAgo(iso: string): string {
-  const then = Date.parse(iso);
-  if (Number.isNaN(then)) return iso;
-  const s = Math.round((then - Date.now()) / 1000);
-  const rtf = new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' });
-  const abs = Math.abs(s);
-  if (abs < 45) return rtf.format(0, 'second');
-  if (abs < 3600) return rtf.format(Math.round(s / 60), 'minute');
-  if (abs < 86400) return rtf.format(Math.round(s / 3600), 'hour');
-  if (abs < 86400 * 14) return rtf.format(Math.round(s / 86400), 'day');
-  return fmtDate(iso, false);
-}

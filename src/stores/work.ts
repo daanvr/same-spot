@@ -91,8 +91,10 @@ function readRegion(raw: any): Region | undefined {
   const y = num(raw?.y, 0, 1);
   const w = num(raw?.w, 0, 1);
   const h = num(raw?.h, 0, 1);
-  if (x === null || y === null || w === null || h === null || w <= 0 || h <= 0) return undefined;
-  return { x, y, w: Math.min(w, 1 - x), h: Math.min(h, 1 - y) };
+  if (x === null || y === null || w === null || h === null) return undefined;
+  // What reaches past the image is cut off there; what is left has to be an area.
+  const region = { x, y, w: Math.min(w, 1 - x), h: Math.min(h, 1 - y) };
+  return region.w > 0 && region.h > 0 ? region : undefined;
 }
 
 function readDecision(raw: any): Decision | null {

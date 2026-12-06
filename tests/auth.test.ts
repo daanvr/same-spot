@@ -273,7 +273,7 @@ describe('logging in through the sign-in window', () => {
     expect(wikimedia.bearers).toEqual(['Bearer access-2']);
 
     expect(tab.auth.username).toBe('Example');
-    expect(tab.canAddLinks.value).toBe(true);
+    expect(tab.auth.rights).toEqual(['edit', 'skipcaptcha']);
     expect(tab.auth.error).toBeNull();
     expect(tab.auth.busy).toBe(false);
     expect(popup.closed).toBe(true);

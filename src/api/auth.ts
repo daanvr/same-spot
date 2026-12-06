@@ -77,12 +77,6 @@ const state = reactive({ configured: !!config.oauthClientId });
 export const signInConfigured = computed(() => state.configured);
 export const signedIn = computed(() => !!auth.username);
 
-/**
- * May this account add clickable external links without a CAPTCHA?
- * (Autoconfirmed accounts carry the `skipcaptcha` right on Wikimedia wikis.)
- */
-export const canAddLinks = computed(() => auth.rights.includes('skipcaptcha'));
-
 function storeSession(s: Session | null) {
   session = s;
   try {

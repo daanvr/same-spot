@@ -15,9 +15,6 @@ export type Area =
   | { kind: 'circle'; center: LatLon; radius: number }
   | { kind: 'polygon'; points: LatLon[] };
 
-/** What the next clicks on the map do: nothing, set the point of a circle, or add corners to a polygon. */
-export type AreaTool = 'none' | 'point' | 'polygon';
-
 /**
  * A box of latitudes and longitudes. West is never more than east; a box
  * across the date line has an edge beyond ±180 (see `serverBoxes`).

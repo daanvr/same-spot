@@ -100,7 +100,7 @@ export async function loadSignIn(page: Page, session: FakeStorage, { routerFirst
   /** Which page of the tool shows once the modules have started, before anything was awaited. */
   const startedAt = { ...route };
   await ready;
-  return { auth: mod.auth, login: mod.login, logout: mod.logout, getToken: mod.getToken, signInConfigured: mod.signInConfigured, canAddLinks: mod.canAddLinks, route, startedAt, page, session };
+  return { auth: mod.auth, login: mod.login, logout: mod.logout, getToken: mod.getToken, signInConfigured: mod.signInConfigured, route, startedAt, page, session };
 }
 export type Tab = Awaited<ReturnType<typeof loadSignIn>>;
 

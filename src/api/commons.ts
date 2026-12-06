@@ -1,7 +1,7 @@
 /**
- * Reading from Wikimedia Commons: file details, the ways to find files
- * (structured-data "depicts", categories, uploaders, full-text search, pasted
- * lists) and the autocomplete sources behind them.
+ * Reading from Wikimedia Commons: file details, and the ways to find files:
+ * by what they say they depict, by category, by who uploaded them and when,
+ * and by their id.
  */
 import { config } from '../config';
 import { api, queryBatch, type Params, type QueryPage, type RequestOptions } from './http';
@@ -160,20 +160,6 @@ export async function categoryFiles(category: string, cont?: Params, opts: Reque
   return { files, next: batch.next, skipped: withoutPicture(batch.pages, files) };
 }
 
-/** Files uploaded by a user, newest first. */
-export async function userFiles(username: string, cont?: Params, opts: RequestOptions = {}): Promise<FilePage> {
-  const batch = await queryBatch(config.commonsApi, {
-    generator: 'allimages',
-    gaisort: 'timestamp',
-    gaidir: 'descending',
-    gaiuser: username,
-    gailimit: config.searchPageSize,
-    ...FILE_PROPS,
-  }, cont, opts);
-  const files = toFiles(batch.pages, 'newest');
-  return { files, next: batch.next, skipped: withoutPicture(batch.pages, files) };
-}
-
 /**
  * A user's uploads from a moment on, forwards or backwards in time, oldest
  * first. The moment is an ISO timestamp; a file uploaded at that very moment
@@ -220,40 +206,6 @@ export async function suggestCategories(text: string, opts: RequestOptions = {})
   return pages.sort((a, b) => (a.index ?? 0) - (b.index ?? 0)).map(toCategoryInfo);
 }
 
-export interface CategoryDetails extends CategoryInfo {
-  subcategories: CategoryInfo[];
-  parents: string[];
-  /** There are more subcategories than were loaded. */
-  moreSubcategories: boolean;
-}
-
-/** A category with its subcategories (each with counts) and its parent categories. */
-export async function categoryDetails(category: string, opts: RequestOptions = {}): Promise<CategoryDetails> {
-  const [self, subs] = await Promise.all([
-    api<any>(config.commonsApi, {
-      action: 'query',
-      titles: category,
-      prop: 'categoryinfo|categories',
-      clshow: '!hidden',
-      cllimit: 50,
-    }, opts),
-    queryBatch(config.commonsApi, {
-      generator: 'categorymembers',
-      gcmtitle: category,
-      gcmtype: 'subcat',
-      gcmlimit: 200,
-      prop: 'categoryinfo',
-    }, undefined, opts),
-  ]);
-  const page: QueryPage = self.query?.pages?.[0] || { ns: 14, title: category, missing: true };
-  return {
-    ...toCategoryInfo(page),
-    parents: ((page.categories || []) as any[]).map((c) => c.title),
-    subcategories: subs.pages.map(toCategoryInfo).sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true })),
-    moreSubcategories: !!subs.next,
-  };
-}
-
 /** The Wikidata item a category page is linked to, if any (the page's "wikibase_item"). */
 export async function categoryItem(category: string, opts: RequestOptions = {}): Promise<string | null> {
   const res: any = await api(config.commonsApi, {
@@ -267,66 +219,7 @@ export async function categoryItem(category: string, opts: RequestOptions = {}):
   return typeof id === 'string' && /^Q[1-9]\d*$/.test(id) ? id : null;
 }
 
-// ---- Users -------------------------------------------------------------------------
-
-export interface UserSuggestion {
-  name: string;
-  editcount?: number;
-}
-
-/** Username autocomplete (accounts that have edited Commons). */
-export async function suggestUsers(text: string, opts: RequestOptions = {}): Promise<UserSuggestion[]> {
-  const prefix = text.trim().replace(/^User:/i, '');
-  if (!prefix) return [];
-  const res: any = await api(config.commonsApi, {
-    action: 'query',
-    list: 'allusers',
-    auprefix: prefix.charAt(0).toUpperCase() + prefix.slice(1),
-    auwitheditsonly: true,
-    auprop: 'editcount',
-    aulimit: 10,
-  }, opts);
-  return (res.query?.allusers || []).map((u: any) => ({ name: u.name, editcount: u.editcount }));
-}
-
 // ---- Looking files up directly -------------------------------------------------------
-
-/**
- * Turn something a person pasted into a lookup key: a file title, a Commons
- * or Wikipedia file-page URL, an upload.wikimedia.org URL, or an M-id.
- */
-export function parseFileReference(input: string): { title?: string; pageid?: number } | null {
-  let text = input.trim().replace(/^[*#\s]+/, '').replace(/^\[\[|\]\]$/g, '');
-  if (!text) return null;
-  text = text.split('|')[0].trim();
-
-  const mid = /(?:^|\/)M(\d+)$/.exec(text);
-  if (mid) return { pageid: Number(mid[1]) };
-
-  if (/^https?:\/\//i.test(text)) {
-    let url: URL;
-    try { url = new URL(text); } catch { return null; }
-    const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
-    if (/(^|\.)upload\.wikimedia\.org$|^thumb\.wikimedia\.org$/.test(url.hostname)) {
-      // …/commons/a/ab/Name.jpg  or  …/commons/thumb/a/ab/Name.jpg/330px-Name.jpg
-      const m = /\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/]+)/.exec(url.pathname);
-      return m ? { title: `File:${decode(m[1]).replace(/_/g, ' ')}` } : null;
-    }
-    const titleParam = url.searchParams.get('title');
-    const fromPath = /\/wiki\/(.+)$/.exec(url.pathname)?.[1];
-    text = decode(titleParam || fromPath || '');
-    if (!text) return null;
-    const special = /^Special:(?:FilePath|Redirect\/file)\/(.+)$/i.exec(text);
-    if (special) text = `File:${special[1]}`;
-  }
-
-  text = text.replace(/_/g, ' ').replace(/#.*$/, '').trim();
-  // Any namespace prefix in front of a file name (File:, Image:, Bestand:, Datei:, Fichier:…).
-  const ns = /^[^:/]{2,20}:(.+\.[A-Za-z0-9]{2,5})$/.exec(text);
-  if (ns) return { title: `File:${ns[1].trim()}` };
-  if (/\.[A-Za-z0-9]{2,5}$/.test(text)) return { title: `File:${text}` };
-  return null;
-}
 
 /** Details for specific files, by title and/or page id. Results keep the order asked for. */
 export async function lookupFiles(refs: { title?: string; pageid?: number }[], opts: RequestOptions = {}): Promise<{ files: CommonsFile[]; notFound: string[] }> {

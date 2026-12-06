@@ -22,18 +22,30 @@ export interface Point {
 /** The whole image: "it is the subject of the photo", not somewhere in it. */
 export const WHOLE: Region = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
 
-const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
 
 /** What Wikidata accepts as a value of P2677. */
 export const PCT_FORMAT = /^pct:(?:(?:100|[1-9]?\d(?:\.\d+)?),){3}(?:100|[1-9]?\d(?:\.\d+)?)$/;
 
-/** The four numbers of a region in hundredths of a percent, corners rounded so that it never reaches past the image. */
+/**
+ * The four numbers of a region in hundredths of a percent. The corners are
+ * rounded, so that it never reaches past the image; and it is never without
+ * width or height: what is too small to say becomes the smallest area there
+ * is, inside the image.
+ */
 function hundredths(r: Region): [number, number, number, number] {
-  const x0 = Math.round(clamp01(r.x) * 10000);
-  const y0 = Math.round(clamp01(r.y) * 10000);
-  const x1 = Math.round(clamp01(r.x + r.w) * 10000);
-  const y1 = Math.round(clamp01(r.y + r.h) * 10000);
-  return [x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0)];
+  const side = (from: number, size: number): [number, number] => {
+    let a = Math.round(clamp01(from) * 10000);
+    let b = Math.round(clamp01(from + size) * 10000);
+    if (b <= a) {
+      a = Math.min(a, 9999);
+      b = a + 1;
+    }
+    return [a, b - a];
+  };
+  const [x, w] = side(r.x, r.w);
+  const [y, h] = side(r.y, r.h);
+  return [x, y, w, h];
 }
 
 /** As the value of P2677: pct:x,y,w,h, in percent with at most two decimals. */

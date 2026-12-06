@@ -59,12 +59,6 @@ export interface Candidate {
   distance: number;
 }
 
-/** The files that share one dot on the map. */
-export interface PickedPlace {
-  at: LatLon;
-  mids: string[];
-}
-
 export interface LocateProgress {
   files: LocatedFile[];
   /** Boxes asked so far, and boxes still waiting. */
