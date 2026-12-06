@@ -2,7 +2,7 @@
   "name": "same-spot",
   "version": "0.1.0",
   "private": true,
-  "description": "Mark the same spot across multiple Wikimedia Commons files — with radius, Wikidata item and geocoordinates.",
+  "description": "Say where a Wikidata item is in photos on Wikimedia Commons: depicts statements with the area in the image.",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "node e2e/signin.mjs && node e2e/header.mjs",
+    "test:e2e": "node e2e/signin.mjs && node e2e/header.mjs && node e2e/work.mjs",
     "check:secrets": "node scripts/check-no-secrets.mjs --require-dist"
   },
   "dependencies": {

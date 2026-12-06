@@ -1,142 +1,131 @@
 # Same Spot
 
-Point out the **same real-world spot on several photos** from Wikimedia Commons: an exact
-point such as a crack in a wall, or an area such as a whole building. Give the spot a size, a
-Wikidata item and coordinates with a radius, and see it light up on every photo and on the
-map at once.
+Say **where in a photo something is**. Choose a Wikidata item, get the photos on Wikimedia
+Commons that may show it, and drag a rectangle around it on each one. Every rectangle becomes
+a *depicts* statement (P180) with the qualifier *relative position within image* (P2677) in
+the photo's structured data.
 
-**Live: <https://daanvr.github.io/same-spot/>** — open it and choose *Try the example*.
+**Live: <https://daanvr.github.io/same-spot/>**
 
 It is a static web app (Vue 3, TypeScript, [Codex](https://doc.wikimedia.org/codex/), Leaflet).
 There is no server: photos and search results come straight from Commons and Wikidata, and
-your work is kept in your browser until you choose to save it to your Commons user page.
+your work is kept in your browser until you save it to Commons or export it.
 
 ## What it does
 
-**1. Collect photos** of one place, in any mix of these ways:
+**1. Choose the item.** One item at a time, in one of three ways:
 
-- **Depicts** – type what the photos show in plain words, pick the matching Wikidata item
-  from the suggestions, and get every file whose structured data says it depicts that item
-  (`haswbstatement:P180=…`). The suggestions go by the beginning of a name, as on Wikidata
-  itself, and by the words when no name begins like that: *eiffel tower paris* finds the
-  Eiffel Tower. The item's Commons category is offered alongside, because not every photo
-  has structured data.
-- **Category** – with autocomplete; step into subcategories or include them all (five levels
-  deep).
-- **Map** – find photos by where they are. Click a point and set a radius (10 m to 10 km),
-  or draw an area of any shape. Every photo on Commons with a location inside it shows as a
-  dot on the map and in the list, nearest first. Commons can hold two locations for a photo:
-  where the subject is (the *object location*) and where the camera stood. The tool goes by
-  the subject's location and, for photos that have none, by the camera's; you can also go by
-  one of the two only. Click a dot to see the photos at that place, hover over a photo to
-  find its dot, or add everything in the area at once. A spot that has coordinates offers
-  *Find photos near this spot*, which opens this map around it.
-- **Uploader** – everything one person uploaded, newest first.
-- **Search** – Commons full-text search, including keywords such as `incategory:`.
-- **Paste a list** – file names, file page links or M-ids.
+- **By name** – type ordinary words and pick the item from the suggestions. They go by the
+  beginning of a name, as on Wikidata itself, and by the words when no name begins like
+  that: *eiffel tower paris* finds the Eiffel Tower. A Q-id works too.
+- **On the map** – click where the thing is. The items Wikidata has around that point are
+  listed, nearest first. On top come the items that *photos point at*: photos on Commons
+  whose subject is located within 25 m of the item, which nearly always means they show it.
+- **From a category** – choose a Commons category. The tool offers the item the category is
+  about and the items its photos already say they depict; the category is then one of the
+  places photos are looked for.
 
-A set holds up to 60 photos; ten or twelve fit on one screen without scrolling.
+**2. Look at the photos that may show it.** They come straight as a gallery, the likeliest
+first. Each of these sides can be switched on and off above the gallery:
 
-**2. Mark the spot.** Click the same spot in every photo. Drag the ring to say how large it
-is; a radius of zero is an exact point. Scroll to zoom up to 8× for pixel precision, nudge
-with the arrow keys by one image pixel, or say *not visible here*. **Hover over a spot and it
-lights up on every photo and on the map**; *Close-up* zooms all photos in on the selected
-spot so you can compare them side by side.
-
-**3. Place it on the map.** Set coordinates on satellite imagery (or a street map) and drag
-the circle's handle to say how coarse the location is. Coordinates can also be pasted, taken
-from the linked Wikidata item or from a photo's object location; camera positions of the
-photos can be shown too. Once a spot has coordinates, *Find photos near this spot* looks for
-more photos of it on the map (see *Map* above).
-
-**Keep and share it.** Sets are stored in the browser as you work, with undo and redo. They
-can be saved as a page under your own Commons user page, opened again on another device,
-and shared with a link that anyone can open read-only and copy. Export as a JSON file, a
-CSV table, or as *depicts* statements with the marked area (QuickStatements format).
-
-The interface is available in English and Dutch, in light and dark mode, and can be used
-with the keyboard (press <kbd>?</kbd> for the shortcuts).
-
-## How positions are stored
-
-Positions are **fractions of the original image**, never thumbnail pixels: `x` from the left
-edge (of the width), `y` from the top edge (of the height) and the radius `r` as a fraction of
-the image **width**. They hold at any zoom level and at any resolution. The file's
-dimensions and SHA-1 at the time of marking are kept too, so pixel values can be derived and
-an overwritten file is noticed.
-
-```jsonc
-{
-  "schema": "same-spot/1",
-  "id": "exampledomtower",
-  "title": "Dom Tower of Utrecht (example)",
-  "description": "optional",
-  "files": [
-    {
-      "mid": "M23817054",                 // MediaInfo id: survives a file rename
-      "title": "File:Example.jpg",
-      "width": 4000, "height": 3000,       // of the original that was marked
-      "mime": "image/jpeg", "sha1": "…", "timestamp": "…",
-      "url": "https://upload.wikimedia.org/…", "thumb": "https://upload.wikimedia.org/…",
-      "artist": "…", "license": "CC BY-SA 4.0",
-      "camera": { "lat": 52.09, "lon": 5.12 }, "object": null
-    }
-  ],
-  "spots": [
-    {
-      "id": "k3m9x2pa",
-      "label": "Whole tower",
-      "color": "#00b3ff",
-      "item": { "id": "Q3368242", "label": "Dom Tower of Utrecht" },   // optional
-      "geo": { "lat": 52.09065, "lon": 5.121319, "radius": 15 },      // optional, radius in metres
-      "note": "optional",
-      "marks": {
-        "M23817054": { "x": 0.5123, "y": 0.4071, "r": 0.18 },   // r = 0: an exact point
-        "M1234567": { "absent": true }                           // looked for, not visible
-        // no entry: not looked at yet
-      }
-    }
-  ],
-  "created": "2026-12-05T00:00:00.000Z",
-  "modified": "2026-12-05T00:00:00.000Z"
-}
-```
-
-Everything that is read back in (from browser storage, an imported file or a wiki page) goes
-through `normalizeSet` in [`src/lib/model.ts`](src/lib/model.ts): unknown fields are dropped,
-numbers are range-checked and media URLs must point at Wikimedia's upload hosts.
-
-### Exports
-
-| Export | Contents |
+| Side | What it finds |
 | --- | --- |
-| Complete file (JSON) | The set as above. Can be imported again anywhere. |
-| Table (CSV) | One row per spot per photo: spot, Wikidata item, coordinates, file, M-id, status, `x` `y` `radius` as fractions, the same in pixels on the original, and the area as a IIIF `pct:` region. |
-| Depicts statements | For spots with a Wikidata item: `M… P180 Q… P2677 "pct:x,y,w,h"` lines for QuickStatements – *depicts* with *relative position within image* as qualifier. Nothing is edited by the tool itself. |
+| Depicts it | Photos whose structured data already says they depict the item. |
+| Near | Photos located within 25 m to 1 km of the item (100 m to start with): by where their subject is when Commons knows that, otherwise by where the camera stood. |
+| In view | Photos taken up to 250 m to 4 km away whose camera looked towards the item. Off to start with. |
+| Category | Photos in the item's Commons category, with or without its subcategories. |
+| Same photographer | What the uploader of a photo that shows the item uploaded right before and after it. Off to start with. |
+
+A slider sets how large the photos are, from a wall of small ones to one photo per row. *To
+do* shows what is left, *Done* what you decided about and what Commons has an area for
+already. A map beside the gallery shows where the photos are when the item has a place; it
+can be hidden.
+
+**3. Mark.** Press where the middle of the thing is and drag: the rectangle grows around that
+point, wide when you drag sideways, tall when you drag up or down. Let go and it is set; the
+next photo is ready.
+
+| Mouse or key | What it does |
+| --- | --- |
+| Drag on the photo | Draw the area, from its middle outwards |
+| Drag on the area, its edges or corners | Move it, resize it |
+| <kbd>E</kbd> | The whole photo shows the item (`pct:0,0,100,100`) |
+| <kbd>Q</kbd> | The item is not in this photo |
+| <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> or <kbd>A</kbd> <kbd>D</kbd> <kbd>W</kbd> <kbd>S</kbd> | To the photo before, after, above, below |
+| <kbd>Space</kbd> | Show the current photo in the full window, and back |
+| Scroll wheel | Zoom the photo under the pointer. <kbd>+</kbd> and <kbd>−</kbd> zoom too, <kbd>0</kbd> shows the whole photo again |
+| <kbd>Shift</kbd> + drag, or the middle button | Move a photo that is zoomed in |
+| <kbd>Backspace</kbd> | Take back what was decided about the photo |
+| <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd> | Undo |
+| <kbd>M</kbd>, <kbd>?</kbd> | Show or hide the map; list the shortcuts |
+
+The photo the keys act on is the one under the pointer. Going on to the next photo by itself
+and zooming with the wheel can be switched off in the settings.
+
+**4. Save or export.** *Save to Commons* makes the edits under your own name, after showing
+what it is about to do. *Export* gives the same as statements for
+[QuickStatements](https://quickstatements.toolforge.org/), as a table (CSV) or as a file
+(JSON).
+
+The interface is available in English and Dutch, in light and dark mode.
+
+## What is written to Commons
+
+Only this: *file M… depicts item Q…, in this part of the image*.
+
+- A photo that does not say it depicts the item gets the statement with the qualifier, in
+  one edit (`wbsetclaim`).
+- A photo that says so already gets the qualifier on that statement (`wbsetqualifier`).
+  Nothing else on the statement is touched.
+- **What others put there is never changed.** A photo that has an area for the item gets
+  yours next to it. The one exception is an area you saved from here yourself and moved
+  afterwards: that one is replaced, and the review says so.
+- **Nothing is ever removed.** "Not in this photo" is remembered in your browser only.
+
+The area is written as the IIIF region `pct:x,y,w,h`, in percent of the image from its top
+left corner, with at most two decimals: `pct:23.26,20.76,50.49,56.71`. The whole photo is
+`pct:0,0,100,100`.
+
+Every edit is made as the logged-in user and never anonymously (`assert=user`), names the
+revision it was based on, waits when the servers are behind (`maxlag=5`), and has an edit
+summary that names the tool. Edits go one at a time, one a second. Each photo is read again
+right before it is changed, so that what someone else did meanwhile is kept. An edit that
+got no answer is not sent again blindly: the photo is read again, and that shows whether it
+arrived. *Stop* takes effect between two edits.
+
+## How the photos are ranked
+
+Every side gives a photo a reason, and each reason counts for so much. The numbers are not
+measured probabilities; they put the sides in an order that holds in practice.
+
+| Reason | Counts for |
+| --- | --- |
+| Says it depicts the item | 1 |
+| Subject located near the item | 0.95 right there, down to 0.6 at the edge of the circle |
+| Camera looked the item's way | up to 0.85: less the further off the middle of the view and the further away |
+| In the category | 0.7 |
+| Same photographer | 0.6 when taken at the same minute, halving about every 7 minutes; 0.5 for the next upload when the photos do not say when they were taken |
+| Camera stood near the item | 0.45 next to it, 0.22 at 100 m: it may as well have looked the other way |
+
+A photo with several reasons gets them combined: each takes away part of the doubt the
+others leave. Photos that are equally likely stay in the order they were found, so a list
+that is still growing does not reshuffle.
+
+**In view** takes the view of a camera to be a cone around the direction it looked. That
+direction comes from the photo's structured data when it states a heading (P7787 on P1259),
+and otherwise from the camera's position to the position of its subject. An item in the
+middle of the cone and close by counts fully; 30° off the middle about a third is left, and
+beyond 45° the photo is not offered. At 300 m half is left, at 600 m a third.
 
 ## Where your work is kept
 
-**In the browser first.** Every change is written to `localStorage` (`samespot:index`,
-`samespot:set:<id>`, `samespot:prefs`). Nothing leaves the device. The tool can be open in
-several tabs: a tab that changed nothing never writes, and tabs follow each other's changes.
+In the browser, in `localStorage`: `samespot:items` (the items you worked on),
+`samespot:work:<Q-id>` (what you decided per photo: the area as fractions of the image, or
+"not in this photo", and what was saved) and `samespot:prefs`. Nothing leaves the device
+until you save or export. The tool can be open in several tabs; they follow each other.
 
-**On Commons, when you ask for it.** *Save to Commons* writes the set to
-
-```
-User:<your name>/Same Spot/<title>-<id>
-```
-
-as an ordinary wikitext page: a short summary (title, description, the spots with their
-Wikidata items and coordinates, a gallery of the files, a link that opens the set in the
-tool) followed by the JSON in a `<syntaxhighlight>` block. Text that came from a person is
-wrapped in `<nowiki>` and wikitext-significant characters inside the JSON are written as
-`\uXXXX`, so nothing in a set can act as wikitext. An ordinary page was chosen over a
-`.json` page because it needs only the *edit pages* grants, not the far more sensitive *edit
-your user CSS/JSON/JavaScript* grant.
-
-Saving is always an explicit action – it is a public edit under your name. The tool
-remembers which revision it last saw; if the page was changed elsewhere since, it asks which
-version to keep instead of overwriting. Reading a saved set needs no account.
+What is read back in is checked: areas have to lie inside the image, ids have to look like
+ids, and nothing of it is ever interpreted as HTML.
 
 ## Sign-in
 
@@ -147,28 +136,24 @@ browser: there is no client secret and no backend.
 tool. When the browser blocks that window, the whole page goes to Wikimedia instead and
 comes back to where you were. The tool keeps the session in this browser until you log out,
 renews it in the background, and follows other tabs: log out in one and all are logged out.
-A lost connection does not end the session; only Wikimedia saying no does. If logging in
-does not work, the tool says why (cancelled, could not be verified, not accepted, or what
-the server answered).
+A lost connection does not end the session; only Wikimedia saying no does.
 
 > **Status:** the OAuth client for the public site has not been registered yet, so on
 > <https://daanvr.github.io/same-spot/> *Save to Commons* and *Log in* explain that this is
-> not available yet. Everything else works, including opening sets other people saved.
-> Registering the client is the only step left; until then the flow below has not run
-> against Meta-Wiki itself.
+> not available yet and offer the export instead. Everything else works.
 
 What has and has not been tested:
 
-- **Saving and opening pages on Commons** with an OAuth 2.0 access token was done for real,
-  from the development build with an owner-only token.
 - **The sign-in flow** (the window, the callback page, PKCE, the token exchange, renewal,
   logging out, popups blocked) is tested against a stand-in for Meta-Wiki: in unit tests,
-  and in a real browser by `npm run test:e2e`. The requests are the ones [MediaWiki
-  documents](https://www.mediawiki.org/wiki/OAuth/For_Developers#OAuth_2.0) for a
-  non-confidential client, the same that Wikimedia's own browser example
-  ([apiclient-wiki](https://github.com/wikimedia/apiclient-wiki)) sends.
-- **Not tested:** the round trip with Meta-Wiki and a registered client. Try *Log in* once
-  after registering.
+  and in a real browser by `npm run test:e2e`.
+- **Saving** is tested in a real browser against a fake Commons that takes the two write
+  calls and checks who makes them (`npm run test:e2e`). What Commons sends and takes was
+  read off the live API: the shape of a statement with its qualifier, `lastrevid`, the two
+  write modules.
+- **Not tested:** an edit on Commons itself, and the round trip with Meta-Wiki and a
+  registered client. The first real save is best made on one photo, checked on its file
+  page.
 
 To switch it on:
 
@@ -179,8 +164,8 @@ To switch it on:
    - **Client is confidential:** *unchecked* (a public client; PKCE is used)
    - **Allowed grant types:** authorization code, refresh token
    - **Applicable project:** `commonswiki`
-   - **Grants:** *Edit existing pages* and *Create, edit, and move pages* (plus the basic
-     rights). Nothing else is needed.
+   - **Grants:** *Edit existing pages* (plus the basic rights). Nothing else is needed: the
+     tool only changes the structured data of files that exist.
 3. Put the client ID you get in `oauthClientId` in [`src/config.ts`](src/config.ts) and push.
    The client ID is public; there is no secret to keep.
 
@@ -195,7 +180,7 @@ npm install
 npm run dev          # http://localhost:5183
 npm run dev:standin  # the same, with a stand-in for Wikimedia's sign-in (see below)
 npm test             # unit tests (vitest)
-npm run test:e2e     # headless Chrome: logging in against the stand-in, the top bar at every width
+npm run test:e2e     # headless Chrome: logging in, the top bar at every width, marking and saving
 npm run build        # type-check and build into dist/
 npm run preview      # serve the build on http://localhost:5184
 npm run check:secrets
@@ -206,7 +191,8 @@ npm run check:secrets
 Copy `oauth_config.example.json` to `oauth_config.local.json` (git-ignored) and fill in one of:
 
 - `accessToken` – an *owner-only* OAuth 2.0 access token from Meta-Wiki. The dev server
-  then acts as you without any sign-in step; the header shows a `DEV` badge.
+  then acts as you without any sign-in step; the header shows a `DEV` badge. **Saving from
+  that build makes real, public edits under your name.**
 - `clientId` – the client ID of a consumer whose callback is
   `http://localhost:5183/callback.html`, to exercise the real sign-in flow.
 
@@ -233,10 +219,29 @@ with Meta-Wiki. The terminal shows what the stand-in saw.
 The stand-in exists in the development server only, answers only when asked for by
 `localhost`, `127.0.0.1` or `[::1]`, and never writes a code or a token to its log.
 
-`npm run test:e2e` drives headless Chrome through that flow (the sign-in window, Cancel,
-Allow, renewal, a second tab, popups blocked, logging out) with made-up tokens and with
-"who am I" answered locally: nothing leaves the computer and no account is involved. It
-needs Chrome, Chromium or Edge (`CHROME_PATH` to point at one).
+### The walk-throughs in a real browser
+
+`npm run test:e2e` drives headless Chrome through three walk-throughs. Nothing leaves the
+computer and no account is involved: the stand-in hands out made-up tokens, Wikidata and
+Commons are played by a small fake wiki ([`e2e/fakewiki.mjs`](e2e/fakewiki.mjs)) that also
+takes the edits, and the browser cannot find any other host. A request the fake does not
+know fails the run, so the tool cannot start asking something new unnoticed. It needs
+Chrome, Chromium or Edge (`CHROME_PATH` to point at one).
+
+- [`e2e/signin.mjs`](e2e/signin.mjs) – logging in: the sign-in window, Cancel, Allow,
+  renewal, a second tab, popups blocked, logging out.
+- [`e2e/header.mjs`](e2e/header.mjs) – the top bar from 320 to 1920 px, in both languages,
+  logged out and logged in, with the longest label on the save button and when the browser
+  refuses to store. It checks what has to hold with any font and any wording: the page is
+  never wider than the window, every control is inside the bar and wide enough for what is
+  in it, the title keeps room, and no word is cut off while there is room. `--show` prints
+  what the bar looks like at each width, `--shots=<folder>` saves pictures of it, and a URL
+  as argument sweeps a site that is running.
+- [`e2e/work.mjs`](e2e/work.mjs) – the work itself, with the mouse and the keys: finding the
+  item by name, dragging a rectangle from its middle, <kbd>E</kbd>, <kbd>Q</kbd>, the arrows
+  and WASD, the full window, moving an area, undo, the export, logging in and saving, and
+  what the fake Commons received: which write call per photo, under whose name, and that
+  someone else's area was left alone.
 
 ### Finding photos by location
 
@@ -246,38 +251,26 @@ coordinates of each file, so that both the camera's and the subject's location a
 The server gives at most 500 files per box, the ones nearest to its middle, and has no next
 page. A box that comes back full is therefore cut into four and asked again, from the middle
 of the area outwards, until every box is complete or 24 boxes or 2,000 files have been
-fetched. Requests go one at a time. When the search answers that it is too busy, the tool
-waits and tries again (up to five times per box) and keeps what it already found; answers
-are kept in memory for ten minutes, so trying again continues where it stopped.
-[`src/lib/area.ts`](src/lib/area.ts) holds the geometry (circles, polygons, boxes), without
-the DOM and unit-tested. Whether a file counts as in the area is decided in the browser,
-from the location that was chosen: the subject's, the camera's, or the subject's when there
-is one.
+fetched. Requests go one at a time; answers are kept in memory for ten minutes.
 
-### The top bar at every width
-
-The same command then sweeps the top bar from 320 to 1920 px ([`e2e/header.mjs`](e2e/header.mjs)),
-in both languages, logged out and logged in, with the longest label on the save button, while
-the title is being edited, and when the browser refuses to store. It checks what has to hold
-with any font and any wording: the page is never wider than the window, every control is
-inside the bar and wide enough for what is in it, the title keeps room, and no word is cut off
-for want of a fraction of a pixel. `node e2e/header.mjs --show` prints what the bar looks like
-at each width, `--shots=<folder>` saves pictures of it, and a URL as argument sweeps a site
-that is running.
+The search behind a wiki now and then answers that it is too busy. Every read then waits and
+asks again, up to five times ([`src/api/http.ts`](src/api/http.ts)).
 
 ### Layout
 
 ```
 src/
-  api/          Commons, Wikidata, OAuth and the wiki page store
-  lib/          data model, page format, exports, geometry – no DOM, unit-tested
-  stores/       the sets in this browser (undo, persistence), sync with Commons, UI state
-  components/   collect/ (step 1), mark/ (step 2: photos, spots, map), dialogs/
+  api/          Commons, Wikidata, structured data (sdc.ts: reading and the two edits), OAuth
+  lib/          areas, ranking, line of sight, gallery layout, exports – no DOM, unit-tested
+  stores/       work.ts (what was decided, per item), finder.ts (which photos, ranked),
+                publish.ts (saving), ui.ts (preferences)
+  components/   StartView (choose the item), WorkView (sides, gallery, map),
+                PhotoGallery, PhotoCanvas (drawing and zooming), PhotoFull, dialogs/
   i18n/         en.json, nl.json, qqq.json (message documentation)
-public/         callback.html (OAuth redirect target), the bundled example set
+public/         callback.html (OAuth redirect target)
 dev/            the stand-in for Wikimedia's sign-in (development server only)
 tests/          vitest
-e2e/            in a real browser: the sign-in flow, the top bar at every width
+e2e/            the walk-throughs in a real browser, and the fake wiki
 scripts/        check-no-secrets.mjs, i18n-keys.mjs
 ```
 
@@ -292,7 +285,7 @@ not exist.
 
 ### Deployment
 
-Every push to `main` runs the unit tests and the browser test, builds, runs the secrets
+Every push to `main` runs the unit tests and the walk-throughs, builds, runs the secrets
 check and publishes `dist/` to GitHub Pages
 ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)).
 
@@ -306,36 +299,38 @@ check and publishes `dist/` to GitHub Pages
 - **Content-Security-Policy** on the built page: scripts only from the site itself; requests
   only to Commons, Wikidata and Meta-Wiki; images only from Wikimedia's media hosts and the
   two map tile services.
-- **Nothing from a set is trusted**: sets are validated on every read, and labels, notes
-  and file names are never interpreted as HTML or wikitext.
-- **Edits happen only when you press Save**, only to pages under your own user page, with an
-  edit summary that names the tool.
+- **Edits happen only when you press Save** in the dialog that lists them, only to the
+  structured data of the photos listed, under your own name.
 - **What third parties see:** Wikimedia (photos, search), Esri (satellite imagery) and
   OpenStreetMap (street map) receive ordinary requests from your browser, and with them your
   IP address. There is no analytics and no other server.
 
 ## Limits
 
-- The spot is a circle, not an outline.
-- Photos only: audio, video and PDF files are left out of search results.
-- A set holds up to 60 photos.
-- The map search covers an area up to about 45 km across and fetches at most 2,000 located
-  files, in at most 24 boxes. Where there are more, it says the list is incomplete and shows
-  what it found, working outwards from the middle; make the area smaller to see the rest.
-  Photos without coordinates on Commons cannot be found this way.
-- Clicking a point and drawing an area on the map need a mouse or a touch screen. With the
-  keyboard, search for a place on the map or start from a spot, and set the radius with the
-  slider.
+- One item at a time, and one area per photo for it. An item that is in a photo twice needs
+  the second area added on Commons itself.
+- The area is a rectangle with its sides along the image's.
+- Photos only: audio, video and PDF files are left out.
+- Photos without a statement, a location or a category that leads to the item are not found.
+  *Near* and *In view* look in a circle of up to 4 km and fetch at most 2,000 located files;
+  where there are more, the tool says the list is incomplete.
+- *In view* asks at most 400 photos per item which way their camera looked. A heading that
+  is only in a photo's EXIF data, and not in its structured data, is not used.
+- Drawing in the gallery needs a mouse or a pen: a finger scrolls there. In the full-window
+  view a finger draws and two fingers zoom.
 - Saving to Commons from the public site needs the OAuth client to be registered (see
-  *Sign-in*).
-- The *depicts* export produces statements for QuickStatements; the tool does not write
-  structured data itself.
+  *Sign-in*). Until then the export for QuickStatements does the same.
+
+## Earlier version
+
+Until December 2026 the tool marked circular "spots" across a set of photos, with a Wikidata
+item and coordinates per spot, and saved sets to a user page. That version is commit
+[`9217f06`](https://github.com/daanvr/same-spot/tree/9217f06).
 
 ## Credits
 
 Built with [Codex](https://doc.wikimedia.org/codex/), the Wikimedia design system, and with
 [Vue](https://vuejs.org/) and [Leaflet](https://leafletjs.com/). Satellite imagery © Esri and
-its data providers; street map © OpenStreetMap contributors. Photos in the example are by
-their authors on Wikimedia Commons, under the licences shown in the tool.
+its data providers; street map © OpenStreetMap contributors.
 
 No licence has been chosen for this repository yet.

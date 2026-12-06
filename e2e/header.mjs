@@ -14,14 +14,13 @@
  * word is cut off for want of a fraction of a pixel. Where words give way to icons is not
  * checked: that differs per font and language.
  *
- * Nothing leaves this computer when it runs on the development server: the browser cannot find
- * any other host (photos and map tiles stay empty, which the bar does not mind).
+ * Nothing leaves this computer when it runs on the development server: Wikidata and Commons are
+ * played by a fake wiki (e2e/fakewiki.mjs) and the browser cannot find any other host.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import puppeteer from 'puppeteer-core';
-import { check, chrome, failures, part, until } from './lib.mjs';
+import { LONG_ITEM, makeWiki } from './fakewiki.mjs';
+import { check, failures, launch, logIn, openTab, part, startSite, until } from './lib.mjs';
 
 const args = process.argv.slice(2);
 const show = args.includes('--show');
@@ -33,67 +32,27 @@ const WIDTHS = [
   320, 360, 375, 390, 414, 480, 520, 560, 640, 700, 768, 800, 860, 861, 900, 960, 1000, 1024, 1080, 1100,
   1180, 1181, 1200, 1280, 1281, 1320, 1366, 1400, 1440, 1512, 1536, 1600, 1680, 1920,
 ];
-const SOME_WIDTHS = [320, 375, 560, 768, 1024, 1280, 1440, 1920];
 /** Room the title's words keep at least, in px, however full the bar is. */
 const TITLE_KEEPS = 56;
 const NAME = 'Example with a long user name';
+/** On a site that is running: an item everyone knows. Here: one with a very long name. */
+const ITEM = elsewhere ? 'Q243' : LONG_ITEM;
 
-// ---- The site ---------------------------------------------------------------------------------------
-let server = null;
-let ORIGIN = elsewhere;
-if (!elsewhere) {
-  const { createServer } = await import('vite');
-  process.env.SAME_SPOT_STANDIN_TOKENS = 'made-up'; // never the developer's own token in this test
-  server = await createServer({
-    mode: 'standin',
-    logLevel: 'error',
-    server: { port: 5191, strictPort: false, host: '127.0.0.1', hmr: false, watch: null },
-  });
-  await server.listen();
-  ORIGIN = `http://127.0.0.1:${server.httpServer.address().port}`;
-}
+// ---- The site and the browser -------------------------------------------------------------------------
+const site = elsewhere ? null : await startSite(5191);
+const ORIGIN = elsewhere ?? site.origin;
+const chromium = await launch({ offline: !elsewhere });
+const seen = { complaints: [], left: [] };
 
-// ---- The browser ------------------------------------------------------------------------------------
-const profile = mkdtempSync(join(tmpdir(), 'same-spot-e2e-'));
-const browser = await puppeteer.launch({
-  executablePath: chrome,
-  headless: true,
-  userDataDir: profile,
-  args: [
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--lang=en-US',
-    // On the development server no other host exists for this browser.
-    ...(elsewhere ? [] : ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost']),
-    ...(process.env.CI ? ['--no-sandbox'] : []),
-  ],
-  defaultViewport: { width: 1280, height: 900 },
-});
-
-/** In the page: the language, and (on the development server) "who am I" answered here. */
-function setUp(lang, name, local, typeface) {
+/** In a page of a site that is running: the language and the typeface, nothing else. */
+function setUp(lang, typeface) {
   try { localStorage.setItem('samespot:locale', lang); } catch { /* not a page of the tool */ }
-  if (typeface) {
-    document.addEventListener('DOMContentLoaded', () => {
-      const style = document.createElement('style');
-      style.textContent = `* { font-family: ${JSON.stringify(typeface)} !important; }`;
-      document.head.append(style);
-    });
-  }
-  if (!local) return;
-  const real = window.fetch.bind(window);
-  window.fetch = async (input, init = {}) => {
-    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
-    if (url.origin === location.origin) return real(input, init);
-    if (url.origin === 'https://commons.wikimedia.org' && url.searchParams.get('meta') === 'userinfo') {
-      const known = /^Bearer standin-access-\d+$/.test(init.headers?.Authorization ?? '');
-      const body = known
-        ? { query: { userinfo: { id: 7, name, rights: ['edit', 'skipcaptcha'] } } }
-        : { error: { code: 'mwoauth-invalid-authorization', info: 'The authorization headers in your request are not valid.' } };
-      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
-    }
-    throw new TypeError(`Nothing leaves this computer in this test: ${url.origin}`);
-  };
+  if (!typeface) return;
+  document.addEventListener('DOMContentLoaded', () => {
+    const style = document.createElement('style');
+    style.textContent = `* { font-family: ${JSON.stringify(typeface)} !important; }`;
+    document.head.append(style);
+  });
 }
 
 /** In the page: what is wrong with the bar at this width, and what it looks like. */
@@ -134,20 +93,30 @@ function look(titleKeeps) {
     const style = getComputedStyle(el);
     return el.getBoundingClientRect().width + parseFloat(style.marginLeft) + parseFloat(style.marginRight);
   };
+  /** Two parts of the bar are on the same line when one is beside the other. */
   const sameLine = (a, b) => {
     const p = a.getBoundingClientRect();
     const q = b.getBoundingClientRect();
-    return Math.abs((p.top + p.bottom) / 2 - (q.top + q.bottom) / 2) < 16;
+    return p.top < q.bottom - 4 && q.top < p.bottom - 4;
   };
-  const status = bar.querySelector('.hdr__status');
-  /** Room the line of an element has to spare: what the status holds beyond its icon, or what is empty at its end. */
+  /**
+   * How wide the group on the right has to be: its parts side by side. It takes whatever a line
+   * has left, so what it holds beyond that is room to spare. In more rows than one it is full.
+   */
+  const groupNeeds = (group) => {
+    const parts = [...group.children].filter((part) => shown(part) && !aside(part));
+    if (parts.some((part) => !sameLine(part, parts[0]))) return group.getBoundingClientRect().width;
+    return parts.reduce((sum, part) => sum + outer(part), 0) + parseFloat(getComputedStyle(group).columnGap) * Math.max(0, parts.length - 1);
+  };
+  /** Room the line of an element has to spare. */
   const spare = (el) => {
-    if (status && shown(status) && sameLine(status, el) && !status.matches('.hdr__status--warn')) return status.getBoundingClientRect().width - 20;
     const line = [...bar.children].filter((part) => shown(part) && !aside(part) && sameLine(part, el));
     const style = getComputedStyle(bar);
     const within = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    return within - line.reduce((sum, part) => sum + outer(part), 0) - parseFloat(style.columnGap) * (line.length - 1);
+    const takes = (part) => (part.matches('.hdr__actions') ? groupNeeds(part) : outer(part));
+    return within - line.reduce((sum, part) => sum + takes(part), 0) - parseFloat(style.columnGap) * (line.length - 1);
   };
+  const status = bar.querySelector('.hdr__status');
   const wrong = [];
 
   if (page.scrollWidth > page.clientWidth) wrong.push(`the page is ${page.scrollWidth - page.clientWidth}px wider than the window`);
@@ -162,7 +131,6 @@ function look(titleKeeps) {
 
   // Words are cut off only where the room has run out. A fraction of a pixel too little is enough for an
   // ellipsis that hides whole letters, and that is what happens when two things give way at once.
-  const steps = bar.querySelector('.hdr__steps');
   for (const el of bar.querySelectorAll('*')) {
     if (!shown(el) || aside(el) || el.matches('.hdr__status, input')) continue;
     const style = getComputedStyle(el);
@@ -170,8 +138,7 @@ function look(titleKeeps) {
     const short = needs(el) - room(el);
     if (short <= 0.01) continue;
     let fair = false; // whether it had to give way
-    if (el.matches('.hdr__title-text')) fair = spare(el) < 1; // the line is full
-    else if (el.matches('.hdr__step-label')) fair = spare(steps) < 1; // the steps do not fit a line by themselves
+    if (el.matches('.hdr__title-text')) fair = spare(el.closest('.hdr__set')) < 1; // the line is full
     else if (el.matches('.hdr__username')) fair = el.getBoundingClientRect().width >= parseFloat(style.maxWidth) - 0.5; // a long name, at the width a name gets
     if (!fair) wrong.push(`"${called(el)}" is cut off, ${short.toFixed(2)}px short, while there is room`);
   }
@@ -180,8 +147,6 @@ function look(titleKeeps) {
   const title = bar.querySelector('.hdr__title-text');
   const titleShown = !!title && shown(title);
   if (titleShown && room(title) < Math.min(needs(title), titleKeeps) - 0.5) wrong.push(`the title keeps ${room(title).toFixed(0)}px`);
-  const input = bar.querySelector('.hdr__title-input');
-  if (input && shown(input) && input.getBoundingClientRect().width < 100) wrong.push(`the field for the title is ${input.getBoundingClientRect().width.toFixed(0)}px wide`);
 
   // Whether the words of the status are there: when there is no room they are on a second, hidden line.
   let saved = '';
@@ -201,7 +166,7 @@ function look(titleKeeps) {
     widths,
     high: Math.round(bar.getBoundingClientRect().height),
     title: titleShown ? `${Math.round(room(title))}/${Math.round(needs(title))}` : '',
-    parts: [sees('.hdr__name') && 'name', sees('.hdr__step-count') && 'counts', saved && `saved:${saved}`, sees('.hdr__save-label') && 'save', sees('.hdr__username') && 'who']
+    parts: [sees('.hdr__name') && 'name', saved && `warning:${saved}`, sees('.hdr__save-label') && 'save', sees('.hdr__username') && 'who']
       .filter(Boolean).join(' '),
   };
 }
@@ -239,69 +204,71 @@ try {
   for (const lang of ['en', 'nl']) {
     part(lang === 'en' ? 'The top bar in English' : 'The top bar in Dutch');
     // A browser of its own for each language: nothing is kept from the one before, least of all its login.
-    const fresh = await browser.createBrowserContext();
-    const page = await fresh.newPage();
-    await page.evaluateOnNewDocument(setUp, lang, NAME, !elsewhere, font);
+    const fresh = await chromium.browser.createBrowserContext();
+    const wiki = makeWiki({ userName: NAME });
+    let page;
+    if (elsewhere) {
+      page = await fresh.newPage();
+      await page.evaluateOnNewDocument(setUp, lang, font);
+    } else {
+      page = await openTab(fresh, wiki, ORIGIN, { lang, typeface: font, seen });
+    }
 
     await page.goto(`${ORIGIN}/#/`, { waitUntil: 'load' });
     await page.waitForSelector('.hdr__login');
-    await holds(`${lang}: the overview`, page);
+    await holds(`${lang}: the start page`, page);
 
-    await page.goto(`${ORIGIN}/#/example`, { waitUntil: 'load' });
-    await page.waitForSelector('.hdr__steps');
-    await page.waitForSelector('.hdr__status');
-    await holds(`${lang}: a set`, page);
+    await page.goto(`${ORIGIN}/#/item/${ITEM}`, { waitUntil: 'load' });
+    await page.waitForSelector('.hdr__set');
+    await page.waitForSelector('.hdr__save');
+    await holds(`${lang}: an item`, page);
 
     // The label of the save button differs with what there is to save: take the longest.
     const text = messages(lang);
-    const longest = ['save-commons', 'save-commons-busy', 'save-commons-changes', 'save-commons-saved']
-      .map((key) => text[key]).sort((a, b) => b.length - a.length)[0];
-    const relabelled = await page.evaluate((label) => {
-      const at = document.querySelector('.hdr__save-label');
-      if (at) at.textContent = label;
-      return !!at;
-    }, longest);
-    if (relabelled) await holds(`${lang}: a set, with "${longest}" on the save button`, page);
-
-    await page.click('.hdr__title');
-    await page.waitForSelector('.hdr__title-input input');
-    await holds(`${lang}: a set, while its title is being changed`, page, SOME_WIDTHS);
-    await page.keyboard.press('Escape');
+    const longest = [text['save-commons'].replace('$1', '2,345'), text['save-commons-busy'], text['save-commons-nothing']]
+      .sort((a, b) => b.length - a.length)[0];
+    await page.evaluate((label) => { document.querySelector('.hdr__save-label').textContent = label; }, longest);
+    await holds(`${lang}: an item, with "${longest}" on the save button`, page);
 
     if (!elsewhere) {
       await page.setViewport({ width: 1280, height: 900 });
-      const opened = new Promise((resolve) => page.once('popup', resolve));
-      await page.click('.hdr__login');
-      const popup = await opened;
-      await popup.waitForSelector('button[value="allow"]');
-      await popup.click('button[value="allow"]');
-      check('logged in at the stand-in, under a long name', await until(() => page.evaluate(() => !!document.querySelector('.hdr__account'))));
-      await holds(`${lang}: a set, logged in`, page);
+      // Something to save: the whole of the first photo, and of the one after it.
+      await page.waitForSelector('.tile--current');
+      await page.keyboard.press('e');
+      await page.keyboard.press('e');
+      check('two photos marked: the bar offers to save two',
+        await until(() => page.evaluate(() => /\b2\b/.test(document.querySelector('.hdr__save-label')?.textContent ?? '') && !document.querySelector('.hdr__save button').disabled)));
+      await holds(`${lang}: an item, with areas to save`, page);
+
+      await page.setViewport({ width: 1280, height: 900 });
+      check('logged in at the stand-in, under a long name', await logIn(page));
+      await holds(`${lang}: an item, logged in`, page);
 
       // The browser refuses to store: the bar has to say so at every width.
+      await page.setViewport({ width: 1280, height: 900 });
       await page.evaluate(() => {
         const store = Storage.prototype.setItem;
         Storage.prototype.setItem = function setItem(key, value) {
-          if (String(key).startsWith('samespot:set:')) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+          if (String(key).startsWith('samespot:work:')) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
           return store.call(this, key, value);
         };
       });
-      await page.click('.hdr__title');
-      await page.waitForSelector('.hdr__title-input input');
-      await page.keyboard.press('End'); // the field opens with its text selected
-      await page.keyboard.type(' again');
-      await page.keyboard.press('Enter');
-      check('a set that cannot be stored gets a warning in the bar', await until(() => page.evaluate(() => !!document.querySelector('.hdr__status--warn')), 5000));
-      await holds(`${lang}: a set, logged in, that the browser refuses to store`, page);
+      await page.keyboard.press('q');
+      check('work that cannot be stored gets a warning in the bar', await until(() => page.evaluate(() => !!document.querySelector('.hdr__status--warn')), 5000));
+      await holds(`${lang}: an item, logged in, that the browser refuses to store`, page);
+      check(`${lang}: the fake wiki knew every question`, wiki.unknown.length === 0, wiki.unknown.slice(0, 3));
     }
     await fresh.close();
+  }
+  if (!elsewhere) {
+    check('no errors in the browser', seen.complaints.length === 0, seen.complaints.slice(0, 5));
+    check('nothing tried to leave this computer', seen.left.length === 0, [...new Set(seen.left)]);
   }
 } catch (err) {
   check('the sweep ran to the end', false, err.message);
 } finally {
-  await browser.close();
-  await server?.close();
-  rmSync(profile, { recursive: true, force: true });
+  await chromium.close();
+  await site?.server.close();
 }
 
 console.log(failures.length ? `\n${failures.length} check(s) failed.` : '\nThe top bar holds at every width.');

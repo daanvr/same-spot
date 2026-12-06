@@ -9,76 +9,21 @@
  * whole page when popups are blocked.
  *
  * Nothing leaves this computer and no account is involved: the stand-in
- * hands out made-up tokens, "who am I" at Wikimedia Commons is answered
- * here, and the browser cannot find any other host.
+ * hands out made-up tokens, Wikidata and Commons are played by a fake wiki
+ * (e2e/fakewiki.mjs), and the browser cannot find any other host.
  *
  * Needs Chrome, Chromium or Edge; set CHROME_PATH if it is not found.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import puppeteer from 'puppeteer-core';
-import { createServer } from 'vite';
-import { check, chrome, failures, part, until } from './lib.mjs';
+import { ITEM, makeWiki } from './fakewiki.mjs';
+import { check, failures, launch, LOGIN, openSignInWindow, openTab as openTabFor, part, startSite, until } from './lib.mjs';
 
-// ---- The development server, with the stand-in ----------------------------------------------------
-process.env.SAME_SPOT_STANDIN_TOKENS = 'made-up'; // never the developer's own token in this test
-const server = await createServer({
-  mode: 'standin',
-  logLevel: 'error',
-  server: { port: 5190, strictPort: false, host: '127.0.0.1', hmr: false, watch: null },
-});
-await server.listen();
-const ORIGIN = `http://127.0.0.1:${server.httpServer.address().port}`;
+const { server, origin: ORIGIN } = await startSite(5190);
+const chromium = await launch();
+const { browser } = chromium;
+const wiki = makeWiki();
+const seen = { complaints: [], left: [] };
+const openTab = () => openTabFor(browser, wiki, ORIGIN, { seen });
 
-// ---- The browser ----------------------------------------------------------------------------------
-const profile = mkdtempSync(join(tmpdir(), 'same-spot-e2e-'));
-const browser = await puppeteer.launch({
-  executablePath: chrome,
-  headless: true,
-  userDataDir: profile,
-  args: [
-    '--no-first-run',
-    '--no-default-browser-check',
-    '--lang=en-US',
-    // No other host exists for this browser.
-    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost',
-    ...(process.env.CI ? ['--no-sandbox'] : []),
-  ],
-  defaultViewport: { width: 1280, height: 900 },
-});
-
-/** In the page: answer "who am I" as Wikimedia Commons would, for a token of the stand-in. */
-function answerWhoAmI() {
-  try { localStorage.setItem('samespot:locale', 'en'); } catch { /* not a page of the tool */ }
-  const real = window.fetch.bind(window);
-  window.fetch = async (input, init = {}) => {
-    const url = new URL(typeof input === 'string' ? input : input.url, location.href);
-    if (url.origin === location.origin) return real(input, init);
-    if (url.origin === 'https://commons.wikimedia.org' && url.searchParams.get('meta') === 'userinfo') {
-      const known = /^Bearer standin-access-\d+$/.test(init.headers?.Authorization ?? '');
-      const body = known
-        ? { query: { userinfo: { id: 7, name: 'Example', rights: ['edit', 'skipcaptcha'] } } }
-        : { error: { code: 'mwoauth-invalid-authorization', info: 'The authorization headers in your request are not valid.' } };
-      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
-    }
-    throw new TypeError(`Nothing leaves this computer in this test: ${url.origin}`);
-  };
-}
-
-const complaints = [];
-async function openTab() {
-  const page = await browser.newPage();
-  await page.evaluateOnNewDocument(answerWhoAmI);
-  page.on('pageerror', (err) => complaints.push(`error in the page: ${err.message}`));
-  page.on('console', (msg) => {
-    // The development server's own live-reload socket closes when a page is set aside: not the tool's.
-    if (msg.type() === 'error' && !/^WebSocket connection to 'ws:/.test(msg.text())) complaints.push(`console: ${msg.text().slice(0, 200)}`);
-  });
-  return page;
-}
-
-const LOGIN = 'button[aria-label="Log in"]';
 const ACCOUNT = '.hdr__account button';
 const says = (page, text) => until(() => page.evaluate((t) => document.body.innerText.includes(t), text));
 const has = (page, selector) => page.evaluate((s) => !!document.querySelector(s), selector);
@@ -92,15 +37,6 @@ const stored = (page) => page.evaluate(() => {
   };
 });
 const standInSaw = async (page) => (await page.evaluate(async () => (await fetch('/__standin/oauth2/events')).json()));
-
-/** Press "Log in" and answer with the sign-in window it opens. */
-async function openSignInWindow(page) {
-  const opened = new Promise((resolve) => page.once('popup', resolve));
-  await page.click(LOGIN);
-  const popup = await opened;
-  await popup.waitForSelector('button[value="allow"]');
-  return popup;
-}
 
 /** Press "Log in" in a browser that blocks popups: the whole page goes to the stand-in. */
 async function leaveForSignIn(page) {
@@ -127,11 +63,10 @@ try {
   const settings = await page.evaluate(async () => Object.keys(await (await fetch('/oauth_config.local.json')).json()));
   check('the tool is pointed at the stand-in and gets no token up front', settings.join() === 'clientId,authorizeUrl,tokenUrl', settings);
 
-  // A set to work in, so that "where the user was" means something.
-  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'New set').click());
-  await page.waitForSelector('.collect');
-  const place = await page.evaluate(() => location.hash);
-  check('a new set opens on its "collect" page', /^#\/set\/[^/]+\/collect$/.test(place), place);
+  // An item to work on, so that "where the user was" means something.
+  const place = `#/item/${ITEM}`;
+  await page.evaluate((hash) => { location.hash = hash; }, place);
+  check('an item opens on its own page, with photos', await until(() => has(page, '.work .tile')) && (await page.evaluate(() => location.hash)) === place);
 
   part('The sign-in window');
   let popup = await openSignInWindow(page);
@@ -162,7 +97,7 @@ try {
   check('Allow: the tool says so', await says(page, 'Logged in as Example.'));
   let now = await stored(page);
   check('Allow: a session is kept, the check is not', now.session === 'access,expires,refresh' && !now.checkKept, { session: now.session, checkKept: now.checkKept });
-  check('Allow: still on the same page of the tool', (await page.evaluate(() => location.hash)) === place && await has(page, '.collect'));
+  check('Allow: still on the same page of the tool', (await page.evaluate(() => location.hash)) === place && await has(page, '.work .tile'));
 
   part('Staying logged in');
   await page.reload({ waitUntil: 'networkidle2' });
@@ -189,16 +124,16 @@ try {
   check('the page itself goes to the authorize page', new URL(page.url()).pathname === '/__standin/oauth2/authorize');
   await page.goBack();
   check('the Back button: the tool is there again, and "Log in" can be pressed',
-    await until(() => page.evaluate((s) => !!document.querySelector('.collect') && document.querySelector(s)?.disabled === false, LOGIN)));
+    await until(() => page.evaluate((s) => !!document.querySelector('.work') && document.querySelector(s)?.disabled === false, LOGIN)));
 
   await leaveForSignIn(page);
-  await Promise.all([page.waitForFunction(() => document.querySelector('.collect')), page.click('button[value="cancel"]')]);
+  await Promise.all([page.waitForFunction(() => document.querySelector('.work')), page.click('button[value="cancel"]')]);
   check('Cancel: back where the user was, with a clean address', page.url() === `${ORIGIN}/${place}`, page.url());
   check('Cancel: the tool says so', await says(page, 'Logging in was cancelled.'));
   check('Cancel: not logged in, nothing kept', await until(async () => { const s = await stored(page); return !s.session && !s.checkKept; }), await stored(page));
 
   await leaveForSignIn(page);
-  await Promise.all([page.waitForFunction(() => document.querySelector('.collect')), page.click('button[value="allow"]')]);
+  await Promise.all([page.waitForFunction(() => document.querySelector('.work')), page.click('button[value="allow"]')]);
   check('Allow: back where the user was, with a clean address', page.url() === `${ORIGIN}/${place}`, page.url());
   check('Allow: logged in as the account', await until(async () => (await account(page)) === 'Account: Example'), await account(page));
   check('Allow: the tool says so', await says(page, 'Logged in as Example.'));
@@ -223,13 +158,14 @@ try {
   const saw = await standInSaw(page);
   check('the stand-in refused nothing', !saw.some((line) => line.includes('refused')), saw.filter((line) => line.includes('refused')));
   check('its notes hold no code or token', !saw.some((line) => /standin-(access|refresh)|[A-Za-z0-9_-]{20,}/.test(line)));
-  check('no errors in the browser', complaints.length === 0, complaints);
+  check('no errors in the browser', seen.complaints.length === 0, seen.complaints);
+  check('nothing tried to leave this computer', seen.left.length === 0, [...new Set(seen.left)]);
+  check('the fake wiki knew every question', wiki.unknown.length === 0, wiki.unknown.slice(0, 3));
 } catch (err) {
   check('the walk-through ran to the end', false, err.message);
 } finally {
-  await browser.close();
+  await chromium.close();
   await server.close();
-  rmSync(profile, { recursive: true, force: true });
 }
 
 console.log(failures.length ? `\n${failures.length} check(s) failed.` : '\nLogging in works in the browser.');
