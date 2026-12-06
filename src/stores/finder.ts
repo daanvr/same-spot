@@ -603,6 +603,9 @@ export async function openItem(id: string, lang: string) {
     finder.category.title = chosen;
     prefs.findCategory = true;
   }
+  // An item opens with what is to do. "Done" would be empty at first: which photos Commons has
+  // an area for already only shows when their structured data is read, and that goes list by list.
+  prefs.filter = 'todo';
   tidy(); // what was decided on an earlier visit is done
   void loadDepicts();
   try {

@@ -86,7 +86,8 @@ function loadPrefs(): Prefs {
   } catch { /* fall back to defaults */ }
   if (out.mapLayer !== 'streets') out.mapLayer = 'satellite';
   if (!['auto', 'light', 'dark'].includes(out.theme)) out.theme = 'auto';
-  if (out.filter !== 'all' && out.filter !== 'done') out.filter = 'todo';
+  // Which list is shown is not remembered: a visit starts with what is to do.
+  out.filter = 'todo';
   out.tileHeight = Number.isFinite(out.tileHeight) ? Math.min(TILE_MAX, Math.max(TILE_MIN, Math.round(out.tileHeight))) : defaults.tileHeight;
   out.findRadius = nearest(RADIUS_STEPS, Number.isFinite(out.findRadius) ? out.findRadius : defaults.findRadius);
   out.findReach = nearest(REACH_STEPS, Number.isFinite(out.findReach) ? out.findReach : defaults.findReach);

@@ -41,7 +41,10 @@ first. Each of these sides can be switched on and off above the gallery:
 A slider sets how high the photos are, ten pixels at a time: from a wall of small ones to a
 photo that fills the window. Every photo in the list is exactly that high; rows fill up from
 the left and are not stretched, so the size never changes in jumps. *To do* shows what is
-left, *Done* what you decided about and what Commons has an area for already. A map beside the gallery shows where the photos are when the item has a place; it
+left, *Done* what you decided about and the photos that turned out to have an area on
+Commons already. An item always opens on *To do*: whether Commons has an area for a photo
+shows when the photo's structured data is read, and that happens as the list is gone
+through. A map beside the gallery shows where the photos are when the item has a place; it
 can be hidden.
 
 **3. Mark.** Press where the middle of the thing is and drag: the rectangle grows around that

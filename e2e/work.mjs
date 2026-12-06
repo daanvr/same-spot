@@ -368,6 +368,12 @@ try {
   await page.waitForSelector('.start__card');
   const card = await page.evaluate(() => document.querySelector('.start__card')?.textContent.replace(/\s+/g, ' ').trim());
   check('the start page lists the item, to carry on with', !!card && card.includes('Example Bridge') && card.includes(ITEM), card);
+  // The list was left on "Done". Opening the item again starts with what is to do, not with that list.
+  await page.click('.start__card a');
+  await page.waitForSelector('.tile');
+  check('an item opens with what is to do, whichever list was shown last',
+    await until(async () => (await order(page)).join() === 'M105' && await page.evaluate(() => /^To do/.test(document.querySelector('.work__filter [aria-pressed="true"], .work__filter .cdx-toggle-button--toggled-on')?.textContent.trim() ?? ''))),
+    [await order(page), await page.evaluate(() => [...document.querySelectorAll('.work__filter button')].map((b) => `${b.textContent.trim()}${b.matches('[aria-pressed="true"], .cdx-toggle-button--toggled-on') ? ' *' : ''}`))]);
 
   part('On a narrow screen, in both languages');
   for (const lang of ['en', 'nl']) {
