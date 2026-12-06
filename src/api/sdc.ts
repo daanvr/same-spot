@@ -7,8 +7,11 @@
  * a "depicts" statement (P180) with the qualifier "relative position within
  * image" (P2677). A file that does not say it depicts the item gets the
  * statement with the qualifier, in one edit. A file that says so already gets
- * the qualifier on that statement; nothing else on it is touched. Nothing is
- * ever removed.
+ * the qualifier on that statement; nothing else on it is touched.
+ *
+ * Nothing is ever removed, and an area someone else put there is never
+ * changed: a new area comes next to it. The one thing that is replaced is an
+ * area the user saved from here before and moved since.
  *
  * What the server sends and takes was checked on Commons in December 2026:
  * wbgetentities gives per file `lastrevid` and `statements` (an empty list
@@ -131,24 +134,29 @@ export type Change =
   | { kind: 'add'; mid: string; item: string; value: string }
   /** It says so, without this area: the area is added to that statement. */
   | { kind: 'qualify'; mid: string; statement: string; value: string }
-  /** It says so with one other area: that area is changed into this one. */
+  /** It says so with the area the user saved before and has moved since: that area becomes this one. */
   | { kind: 'replace'; mid: string; statement: string; hash: string; was: string; value: string };
 
 /**
  * The change that makes a file say: it depicts the item, in this part of the
  * image. Null when it says so already.
+ *
+ * `replaces` is the area the user saved from here before (a P2677 value),
+ * when this one comes instead of it. Only that very area is ever replaced; is
+ * it no longer there, then the new one is simply added.
  */
-export function planChange(mid: string, data: FileData | undefined, item: string, region: Region): Change | null {
+export function planChange(mid: string, data: FileData | undefined, item: string, region: Region, replaces?: string): Change | null {
   const value = toPct(region);
   const statements = depictsOf(data, item);
   if (!statements.length) return { kind: 'add', mid, item, value };
   for (const s of statements) {
     for (const a of s.areas) if (a.value === value || (a.region && toPct(a.region) === value)) return null;
   }
-  // The statement to add to: one that has an area to change, else the first.
-  const one = statements.find((s) => s.areas.length === 1);
-  if (one && statements.every((s) => s.areas.length <= 1)) {
-    return { kind: 'replace', mid, statement: one.id, hash: one.areas[0].hash, was: one.areas[0].value, value };
+  if (replaces && replaces !== value) {
+    for (const s of statements) {
+      const old = s.areas.find((a) => a.value === replaces);
+      if (old) return { kind: 'replace', mid, statement: s.id, hash: old.hash, was: old.value, value };
+    }
   }
   return { kind: 'qualify', mid, statement: statements[0].id, value };
 }
@@ -246,6 +254,8 @@ export function withStatement(data: FileData | undefined, mid: string, applied: 
 export interface ToSave {
   mid: string;
   region: Region;
+  /** The area saved from here before, when this one comes instead of it (a P2677 value). */
+  replaces?: string;
 }
 
 export interface Saved {
@@ -279,6 +289,15 @@ const STOPS = new Set([
 const DENIED_IN_A_ROW = 3;
 /** Refusals that pass: wait and try again. */
 const WAITS: Record<string, number> = { maxlag: 5000, ratelimited: 20_000 };
+/** Someone changed the file meanwhile: read it again and see what is still to do. */
+const CHANGED_MEANWHILE = new Set(['editconflict', 'badrevids', 'no-such-qualifier']);
+/**
+ * What an edit can end in while it did arrive: no answer, an answer that
+ * cannot be read, or "it is there already" for an edit sent once. The file
+ * itself says which it was, so it is read again before anything is concluded.
+ */
+const UNSURE = new Set(['network', 'http', 'badjson', 'nosuccess', 'modification-failed']);
+const UNSURE_WAIT = 2000;
 
 /**
  * Save areas for one item, one file after the other. Each file is read again
@@ -313,6 +332,8 @@ export async function saveAreas(item: string, files: ToSave[], opts: SaveOptions
       continue;
     }
     let saved: Saved | null = null;
+    /** The edit that was sent for this file, as long as it is not known how it ended. */
+    let sent: Change['kind'] | null = null;
     for (let attempt = 0; attempt < 4 && !saved; attempt++) {
       try {
         const { token } = await getAccess();
@@ -322,14 +343,17 @@ export async function saveAreas(item: string, files: ToSave[], opts: SaveOptions
           saved = { mid: file.mid, ok: false, code: 'missing', error: 'The file is no longer on Commons' };
           break;
         }
-        const change = planChange(file.mid, data, item, file.region);
+        const change = planChange(file.mid, data, item, file.region, file.replaces);
         if (!change) {
-          saved = { mid: file.mid, ok: true, did: 'none', data };
+          // It is there: put there by the edit whose answer never came, or there all along.
+          saved = { mid: file.mid, ok: true, did: sent ?? 'none', data };
           break;
         }
         // An edit that is under way is finished: stopping happens between two edits, so that
         // what was done is always known.
-        const applied = await applyChange(change, await getAccess(), { baserevid: data.revid || undefined });
+        const access = await getAccess();
+        sent = change.kind;
+        const applied = await applyChange(change, access, { baserevid: data.revid || undefined });
         saved = { mid: file.mid, ok: true, did: change.kind, data: withStatement(data, file.mid, applied) };
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') throw err;
@@ -340,8 +364,10 @@ export async function saveAreas(item: string, files: ToSave[], opts: SaveOptions
           access = null; // a new edit token, and once more
         } else if (code in WAITS && !last) {
           await sleep(WAITS[code], opts.signal);
-        } else if ((code === 'editconflict' || code === 'badrevids' || code === 'no-such-qualifier') && !last) {
-          // Someone changed the file meanwhile: read it again and see what is still to do.
+        } else if (CHANGED_MEANWHILE.has(code) && !last) {
+          // Read it again and see what is still to do.
+        } else if (sent && UNSURE.has(code) && !last) {
+          await sleep(UNSURE_WAIT * (attempt + 1), opts.signal);
         } else {
           saved = { mid: file.mid, ok: false, code, error };
           if (STOPS.has(code)) stopped = { code, error };

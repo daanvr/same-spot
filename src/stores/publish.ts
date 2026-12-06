@@ -39,12 +39,16 @@ export interface Pending {
   mid: string;
   title: string;
   region: Region;
+  /** The area that was saved from here before and that this one comes instead of (a P2677 value). */
+  replaces?: string;
 }
 
 /** The areas that are not on Commons yet, as far as the tool knows. */
 export function pending(): Pending[] {
   const out: Pending[] = [];
-  for (const [mid, d] of Object.entries(work.files)) if (needsSaving(d)) out.push({ mid, title: d.title, region: d.region });
+  for (const [mid, d] of Object.entries(work.files)) {
+    if (needsSaving(d)) out.push({ mid, title: d.title, region: d.region, ...(d.saved ? { replaces: d.saved } : {}) });
+  }
   return out;
 }
 
@@ -64,7 +68,7 @@ export async function saveToCommons(): Promise<void> {
   Object.assign(publish, { busy: true, item, done: 0, total: files.length, results: [], stopped: false, error: '' });
   controller = new AbortController();
   try {
-    await saveAreas(item, files.map((f) => ({ mid: f.mid, region: f.region })), {
+    await saveAreas(item, files.map((f) => ({ mid: f.mid, region: f.region, ...(f.replaces ? { replaces: f.replaces } : {}) })), {
       getToken,
       signal: controller.signal,
       pause: config.editPause,

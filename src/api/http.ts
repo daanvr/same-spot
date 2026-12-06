@@ -51,7 +51,11 @@ function toSearchParams(params: Params): URLSearchParams {
   return sp;
 }
 
-/** fetch with a couple of retries on network hiccups, 429 and 5xx. */
+/**
+ * fetch with a couple of retries on network hiccups, 429 and 5xx. For reading
+ * only: an edit that got no answer may have arrived all the same, and sending
+ * it again is for whoever saves to decide (see `saveAreas`).
+ */
 export async function fetchRetry(url: string, init: RequestInit, tries = 3): Promise<Response> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < tries; attempt++) {
@@ -106,7 +110,7 @@ export async function api<T = any>(endpoint: string, params: Params, opts: Reque
   }
 
   for (let attempt = 0; ; attempt++) {
-    const res = await fetchRetry(url, init);
+    const res = await fetchRetry(url, init, opts.post ? 1 : 3);
     if (!res.ok) throw new ApiError('http', `HTTP ${res.status}`, res.status);
     let body: any;
     try {
@@ -117,7 +121,7 @@ export async function api<T = any>(endpoint: string, params: Params, opts: Reque
     if (!body?.error) return body as T;
     const code: string = body.error.code || 'error';
     // A read the search had no room for just now: asking again shortly works.
-    // Writes are never repeated here; whoever saves decides that.
+    // What is sent with POST is never sent twice here.
     if (!opts.post && BUSY.has(code) && attempt < BUSY_WAITS.length) {
       await sleep(BUSY_WAITS[attempt], opts.signal);
       continue;

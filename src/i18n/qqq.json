@@ -221,6 +221,7 @@
 	"publish-nothing": "Shown in that dialog when there is nothing to save.",
 	"publish-list": "Accessible name of the list in that dialog.",
 	"publish-whole": "Shown in that list in place of an area when the whole photo shows the item.",
+	"publish-replaces": "Shown in that list under an area that comes instead of one the user saved to Commons with this tool before and has moved since.\n* $1 – the earlier area as Commons has it, for example pct:10,20,30,40",
 	"publish-go": "Button in that dialog that starts saving.\n* $1 – number of photos",
 	"publish-busy": "Shown in that dialog while saving.\n* $1 – number of photos done\n* $2 – number of photos to save",
 	"publish-stop": "Button in that dialog while saving: do not save the photos that are still waiting.\n{{Identical|Stop}}",

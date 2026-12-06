@@ -171,17 +171,22 @@ const decidedElsewhere = computed<Candidate[]>(() => {
   return out;
 });
 
+/** Nothing more to do about a photo: decided about here, or with the area on Commons already. */
+const isDone = (mid: string) => !!work.files[mid] || settled.has(mid);
+
 /** The photos the gallery goes through, in order, for the filter that is set. */
 export const pool = computed<Candidate[]>(() => {
   if (prefs.filter === 'todo') return candidates.value.filter((c) => !settled.has(c.mid));
   const all = decidedElsewhere.value.length ? [...candidates.value, ...decidedElsewhere.value] : candidates.value;
-  return prefs.filter === 'done' ? all.filter((c) => !!work.files[c.mid]) : all;
+  return prefs.filter === 'done' ? all.filter((c) => isDone(c.mid)) : all;
 });
 
 export const listCounts = computed(() => {
   let todo = 0;
   let waiting = 0;
+  let done = decidedElsewhere.value.length;
   for (const c of candidates.value) {
+    if (isDone(c.mid)) done++;
     if (settled.has(c.mid)) continue;
     if (work.files[c.mid]) waiting++;
     else todo++;
@@ -191,7 +196,8 @@ export const listCounts = computed(() => {
     todo,
     /** Decided about just now, and still in the "to do" list. */
     waiting,
-    done: Object.keys(work.files).length,
+    /** Decided about, or on Commons already: every photo is either this or still to do. */
+    done,
     all: candidates.value.length + decidedElsewhere.value.length,
   };
 });

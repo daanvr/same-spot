@@ -128,7 +128,10 @@ function again() {
         <ul class="pub__list" :aria-label="t('publish-list')">
           <li v-for="f in list" :key="f.mid">
             <a :href="filePageUrl(f.title)" target="_blank" rel="noopener">{{ fileName(f.title) }}</a>
-            <span class="pub__what">{{ isWhole(f.region) ? t('publish-whole') : toPct(f.region) }}</span>
+            <span class="pub__what">
+              {{ isWhole(f.region) ? t('publish-whole') : toPct(f.region) }}
+              <span v-if="f.replaces" class="pub__replaces">{{ t('publish-replaces', f.replaces) }}</span>
+            </span>
           </li>
         </ul>
       </template>
@@ -185,6 +188,7 @@ function again() {
 .pub__list li :deep(.cdx-icon) { flex: none; align-self: center; color: var(--color-success); }
 .pub__list a { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pub__what { flex: none; max-width: 55%; color: var(--color-subtle); font-size: 0.8125rem; text-align: end; }
+.pub__replaces { display: block; }
 .pub__row--failed :deep(.cdx-icon), .pub__row--failed .pub__what { color: var(--color-error); }
 .pub__row--failed .pub__what { white-space: normal; }
 .pub__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
