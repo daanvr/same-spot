@@ -21,7 +21,7 @@
  * Needs Chrome, Chromium or Edge; set CHROME_PATH if it is not found.
  */
 import { ITEM, makeWiki } from './fakewiki.mjs';
-import { check, failures, launch, logIn, openTab, part, sleep, startSite, until } from './lib.mjs';
+import { check, failures, launch, openTab, part, sleep, startSite, until } from './lib.mjs';
 
 const { server, origin: ORIGIN } = await startSite(5192);
 const chromium = await launch();
@@ -45,6 +45,16 @@ const near = (a, b, by = 0.012) => Math.abs(a - b) <= by;
 const says = (page, text) => until(() => page.evaluate((t) => document.body.innerText.includes(t), text));
 const saveLabel = (page) => page.evaluate(() => document.querySelector('.hdr__save-label')?.textContent.trim() ?? '');
 const dialogShown = (page, name) => page.evaluate((n) => !!document.querySelector(`.cdx-dialog.${n}`), name);
+/**
+ * A dialog that is open has the keyboard, and Escape closes it: also a moment after it opened, when a control
+ * that is only shown at first (the scroll button of a row of tabs) has gone again.
+ */
+async function escapes(page, name) {
+  await sleep(400);
+  const inside = await page.evaluate((n) => !!document.querySelector(`.cdx-dialog.${n}`)?.contains(document.activeElement), name);
+  await page.keyboard.press('Escape');
+  return { inside, closed: await until(async () => !(await dialogShown(page, name)), 4000) };
+}
 /** The photos as they lie on the page: row by row, each row from left to right. */
 const rows = (page) => page.evaluate(() => {
   const tiles = [...document.querySelectorAll('.tile')].map((tile) => ({ mid: tile.dataset.mid, top: tile.offsetTop, middle: tile.offsetLeft + tile.offsetWidth / 2 }));
@@ -283,21 +293,53 @@ try {
   check('each line says: this file depicts the item, in this part of the image',
     /^M101\tP180\tQ1001\tP2677\t"pct:\d+(\.\d+)?,\d+(\.\d+)?,\d+(\.\d+)?,\d+(\.\d+)?"$/.test(lines.find((l) => l.startsWith('M101')) ?? '')
     && lines.includes(expected('M108', 'pct:0,0,100,100')), lines);
-  await page.keyboard.press('Escape');
-  check('the dialog closes', await until(async () => !(await dialogShown(page, 'export-dialog'))));
+  const exportDialog = await escapes(page, 'export-dialog');
+  check('the keyboard is in the dialog, and stays there', exportDialog.inside);
+  check('Escape closes it', exportDialog.closed);
+  await page.keyboard.press('?');
+  await page.waitForSelector('.cdx-dialog.shortcuts-dialog');
+  await sleep(400);
+  // Selecting a piece of its text with the mouse. The focus is nowhere then, and has to be left there while the mouse is down.
+  const line = await page.evaluate(() => {
+    const text = [...document.querySelectorAll('.shortcuts-dialog dd')].find((dd) => dd.textContent.trim().length > 12);
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const box = range.getClientRects()[0];
+    return { text: text.textContent.trim(), x: box.left, y: box.top + box.height / 2, w: box.width };
+  });
+  await page.mouse.move(line.x + 1, line.y);
+  await page.mouse.down();
+  await sleep(100);
+  await page.mouse.move(line.x + line.w - 1, line.y, { steps: 6 });
+  await page.mouse.up();
+  const selected = (await page.evaluate(() => String(getSelection()))).trim();
+  check('? lists the shortcuts, and a piece of that text can be selected with the mouse', selected.length > 8 && line.text.includes(selected), { selected, line: line.text });
+  const shortcuts = await escapes(page, 'shortcuts-dialog');
+  check('Escape closes the list, also after pressing on its text', shortcuts.closed, shortcuts);
 
   part('Saving to Commons');
   await page.click('.hdr__save button:not([aria-label])');
   await page.waitForSelector('.cdx-dialog.publish-dialog');
   check('logged out: the dialog asks to log in, and cannot save',
     await page.evaluate(() => !document.querySelector('.pub__go') && [...document.querySelectorAll('.publish-dialog button')].some((b) => b.textContent.trim() === 'Log in')));
-  await page.keyboard.press('Escape');
-  await until(async () => !(await dialogShown(page, 'publish-dialog')));
+  const publishDialog = await escapes(page, 'publish-dialog');
+  check('Escape closes it', publishDialog.inside && publishDialog.closed, publishDialog);
   check('nothing was sent to Commons so far', wiki.edits.length === 0);
 
-  check('logged in at the stand-in', await logIn(page));
+  // Logging in from the dialog: the first time, that is where someone finds out it is needed.
   await page.click('.hdr__save button:not([aria-label])');
+  await page.waitForSelector('.cdx-dialog.publish-dialog');
+  const signInWindow = new Promise((resolve) => page.once('popup', resolve));
+  await (await page.evaluateHandle(() => [...document.querySelectorAll('.publish-dialog button')].find((b) => b.textContent.trim() === 'Log in'))).click();
+  const allowOrCancel = await signInWindow;
+  await allowOrCancel.waitForSelector('button[value="allow"]');
+  await allowOrCancel.click('button[value="allow"]');
+  check('logged in at the stand-in, from the dialog', await until(() => page.evaluate(() => !!document.querySelector('.hdr__account'))));
   await page.waitForSelector('.pub__go');
+  await sleep(400);
+  // (The button that was pressed is gone: Save took its place.)
+  check('the dialog stays open and keeps the keyboard', await page.evaluate(() => !!document.querySelector('.cdx-dialog.publish-dialog')?.contains(document.activeElement)),
+    await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120)));
   const review = await page.evaluate(() => ({
     lead: document.querySelector('.pub__lead')?.textContent.trim(),
     who: document.querySelector('.publish-dialog .cdx-message')?.textContent.trim(),
@@ -351,8 +393,9 @@ try {
   const now = wiki.statementsOf(101)[0].qualifiers.P2677.map((q) => q.datavalue.value);
   check('the area saved before is replaced, not kept next to the new one',
     replaced.action === 'wbsetqualifier' && !!replaced.params.snakhash && now.length === 1 && now[0] !== savedValue, now);
-  await page.evaluate(() => [...document.querySelectorAll('.publish-dialog button')].find((b) => b.textContent.trim() === 'Close').click());
-  await until(async () => !(await dialogShown(page, 'publish-dialog')));
+  // The button that was pressed is gone by now: Stop took its place, and then Close.
+  const afterSaving = await escapes(page, 'publish-dialog');
+  check('the keyboard is still in the dialog after saving, and Escape closes it', afterSaving.inside && afterSaving.closed, afterSaving);
 
   part('Another visit');
   await page.reload({ waitUntil: 'load' });

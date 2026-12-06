@@ -137,6 +137,8 @@ export async function openTab(browser, wiki, origin, { lang = 'en', typeface = '
     }
     return JSON.stringify(wiki.answer(request));
   });
+  // SLOW=4 makes the browser four times slower, as a busy test machine is: timing mistakes in a walk-through show.
+  if (Number(process.env.SLOW) > 1) await page.emulateCPUThrottling(Number(process.env.SLOW));
   await page.evaluateOnNewDocument(inPage, lang, typeface);
   await page.setRequestInterception(true);
   page.on('request', (request) => {

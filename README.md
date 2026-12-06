@@ -257,6 +257,10 @@ takes the edits, and the browser cannot find any other host. A request the fake 
 know fails the run, so the tool cannot start asking something new unnoticed. It needs
 Chrome, Chromium or Edge (`CHROME_PATH` to point at one).
 
+`SLOW=6` in front of a walk-through (`SLOW=6 node e2e/work.mjs`) makes the browser six times
+slower, as a busy test machine is. A step that only works while the browser is quick then
+fails on your own computer too, and not only on the machine that runs the tests for a push.
+
 - [`e2e/signin.mjs`](e2e/signin.mjs) – logging in: the sign-in window, Cancel, Allow,
   renewal, a second tab, popups blocked, logging out.
 - [`e2e/header.mjs`](e2e/header.mjs) – the top bar from 320 to 1920 px, in both languages,
@@ -269,11 +273,14 @@ Chrome, Chromium or Edge (`CHROME_PATH` to point at one).
 - [`e2e/work.mjs`](e2e/work.mjs) – the work itself, with the mouse and the keys: finding the
   item by name, dragging a rectangle from its middle, <kbd>E</kbd>, <kbd>Q</kbd>, the arrows
   and WASD, the full window, moving and resizing an area, zooming with the wheel and drawing
-  while zoomed in, the size slider, undo, the export, logging in and saving, and what the
+  while zoomed in, the size slider, undo, the export, logging in from the save dialog,
+  saving, and what the
   fake Commons received: which write call per photo, under whose name, and that someone
-  else's area was left alone. At the end it looks at the start page and the photos at 360
-  and 768 px in both languages: nothing may be cut off or out of reach. `--font=Verdana`
-  does that in another typeface.
+  else's area was left alone. A dialog has to keep the keyboard: Escape closes it a moment
+  after it opened, after selecting a piece of its text with the mouse, and after the button
+  that was pressed has made place for another (Log in, then Save, then Close). At the end it
+  looks at the start page and the photos at 360 and 768 px in both languages: nothing may
+  be cut off or out of reach. `--font=Verdana` does that in another typeface.
 
 ### Finding photos by location
 
